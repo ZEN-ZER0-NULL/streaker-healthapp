@@ -765,3 +765,15 @@ kbd {
     font-size: 2rem;
   }
 }
+
+/* Geführte Wiederholung: großes Kommando-Wort statt Zahl */
+.clock.cue {
+  font-size: clamp(4rem, 20vw, 9rem);
+  letter-spacing: -0.01em;
+  color: var(--accent);
+}
+@media (min-width: 1000px) {
+  .clock.cue {
+    font-size: min(14vw, 34vh);
+  }
+}

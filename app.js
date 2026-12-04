@@ -3,7 +3,7 @@
 'use strict';
 
 const STORE_KEY = 'streaker.v1';
-const APP_VERSION = '1.4.2';
+const APP_VERSION = '1.5.0';
 
 /* ---------- Standard-Routine (Texte exakt nach Vorgabe) ---------- */
 
@@ -25,10 +25,10 @@ const DEFAULT_ROUTINES = {
       type: 'check',
       hint: STRENGTH_HINT,
       items: [
-        { name: 'Kniebeugen', text: 'Nur so tief wie angenehm, Hände am Bike.', value: 8, sides: false },
-        { name: 'Liegestütze', text: 'Am Bike-Lenker oder an der Wand.', value: 8, sides: false },
-        { name: 'Bein nach hinten strecken', text: 'Im Stehen. Po anspannen, kein Hohlkreuz.', value: 8, sides: true },
-        { name: 'Wadenheben', text: '', value: 12, sides: false },
+        { name: 'Kniebeugen', text: 'Nur so tief wie angenehm, Hände am Bike.', value: 8, sides: false, flow: 'Runter 2 · Halten 1 · Hoch 2' },
+        { name: 'Liegestütze', text: 'Am Bike-Lenker oder an der Wand.', value: 8, sides: false, flow: 'Runter 2 · Hoch 2' },
+        { name: 'Bein nach hinten strecken', text: 'Im Stehen. Po anspannen, kein Hohlkreuz.', value: 8, sides: true, flow: 'Strecken 2 · Halten 1 · Zurück 2' },
+        { name: 'Wadenheben', text: '', value: 12, sides: false, flow: 'Hoch 2 · Halten 1 · Runter 2' },
       ],
     },
     {
@@ -60,8 +60,8 @@ const DEFAULT_ROUTINES = {
       type: 'check',
       hint: STRENGTH_HINT,
       items: [
-        { name: 'Kniebeugen', text: 'Nur so tief wie angenehm, Hände am Bike.', value: 5, sides: false },
-        { name: 'Liegestütze', text: 'Am Bike-Lenker oder an der Wand.', value: 5, sides: false },
+        { name: 'Kniebeugen', text: 'Nur so tief wie angenehm, Hände am Bike.', value: 5, sides: false, flow: 'Runter 2 · Halten 1 · Hoch 2' },
+        { name: 'Liegestütze', text: 'Am Bike-Lenker oder an der Wand.', value: 5, sides: false, flow: 'Runter 2 · Hoch 2' },
       ],
     },
     {
@@ -128,6 +128,11 @@ function normalize(raw) {
                   text: String(it.text ?? '').slice(0, 400),
                   value: clampInt(it.value, 1, 3600),
                   sides: !!it.sides,
+                  // Ältere Daten ohne Ablauf bekommen den Standard-Ablauf der gleichnamigen Übung.
+                  flow:
+                    typeof it.flow === 'string'
+                      ? it.flow.slice(0, 120)
+                      : (def.items.find((d) => d.name === it.name) || {}).flow || '',
                 }))
             : def.items,
         };
@@ -438,7 +443,7 @@ function buildPhases(blocks) {
     block.items.forEach((item, i) => {
       const sides = item.sides ? [1, 2] : [0];
       for (const side of sides) {
-        const label = side === 1 ? 'Erste Seite' : side === 2 ? 'Zweite Seite' : '';
+        const label = side === 1 ? 'Links' : side === 2 ? 'Rechts' : '';
         const announce = side === 2 ? 'side' : 'item';
         const base = { block, item, i, side, label };
         // Vor jedem neuen Block (außer dem ersten) die längere Wechsel-Pause.
@@ -448,7 +453,11 @@ function buildPhases(blocks) {
         const a = lead > 0 ? null : announce;
         if (block.type === 'timer') phases.push({ ...base, kind: 'work', seconds: item.value, announce: a });
         else if (pacing === 'manual') phases.push({ ...base, kind: 'manual', seconds: Infinity, reps: item.value, announce: a });
-        else phases.push({ ...base, kind: 'reps', seconds: item.value * repSec, reps: item.value, repSec, announce: a });
+        else {
+          const steps = parseFlow(item.flow, repSec);
+          const repLen = steps.reduce((x, st) => x + st.sec, 0);
+          phases.push({ ...base, kind: 'reps', seconds: item.value * repLen, reps: item.value, steps, repLen, announce: a });
+        }
       }
     });
   });
@@ -544,18 +553,41 @@ function tick() {
   }
   const ph = timer.phases[timer.idx];
   if (ph.kind === 'reps') {
-    const rep = currentRep(ph, timer.endAt - now);
-    if (rep !== timer.lastRep) {
-      if (timer.lastRep) beep(587, 0.07, 0, 0.15); // leiser Takt pro Wiederholung
-      timer.lastRep = rep;
+    const { rep, step } = repState(ph, timer.endAt - now);
+    const key = rep * 100 + step;
+    if (key !== timer.lastRep) {
+      // Jeder Schritt (z. B. Runter, Halten, Hoch) wird angesagt oder mit leisem Ton markiert.
+      if (timer.lastRep) {
+        const label = ph.steps[step].label;
+        if (!(label && say(label))) beep([587, 784, 494][step % 3], 0.07, 0, 0.15);
+      }
+      timer.lastRep = key;
     }
   }
   paintTimer();
 }
 
-function currentRep(ph, leftMs) {
-  const elapsed = ph.seconds * 1000 - leftMs;
-  return Math.min(ph.reps, Math.floor(elapsed / (ph.repSec * 1000)) + 1);
+/** "Runter 2 · Halten 1 · Hoch 2" → [{label, sec}]. Ohne Ablauf: ein Schritt im festen Takt. */
+function parseFlow(flow, fallbackSec) {
+  const steps = String(flow || '')
+    .split(/[·,;|]/)
+    .map((part) => part.trim().match(/^(.*?)\s*(\d+(?:[.,]\d+)?)\s*s?$/))
+    .filter(Boolean)
+    .map((m) => ({ label: m[1].trim().slice(0, 20), sec: Math.min(10, Math.max(0.5, Number(m[2].replace(',', '.')))) }));
+  return steps.length ? steps : [{ label: '', sec: fallbackSec }];
+}
+
+/** Aktuelle Wiederholung (1…n) und Schritt darin. */
+function repState(ph, leftMs) {
+  const elapsed = Math.max(0, ph.seconds * 1000 - leftMs) / 1000;
+  const rep = Math.min(ph.reps, Math.floor(elapsed / ph.repLen) + 1);
+  let t = elapsed - (rep - 1) * ph.repLen;
+  let step = 0;
+  while (step < ph.steps.length - 1 && t >= ph.steps[step].sec) {
+    t -= ph.steps[step].sec;
+    step++;
+  }
+  return { rep, step, stepLeft: Math.max(0, ph.steps[step].sec - t) };
 }
 
 function togglePause() {
@@ -623,7 +655,14 @@ function paintTimer() {
     return;
   }
   const leftMs = timer.paused ? timer.remaining : timer.endAt - Date.now();
-  clock.textContent = ph.kind === 'reps' ? String(currentRep(ph, leftMs)) : fmtClock(leftMs / 1000);
+  if (ph.kind === 'reps') {
+    const { rep, step, stepLeft } = repState(ph, leftMs);
+    const label = ph.steps[step].label;
+    clock.textContent = label || String(rep);
+    clock.classList.toggle('cue', !!label);
+    const sub = document.getElementById('clock-sub');
+    if (sub) sub.textContent = label ? `${rep} von ${ph.reps} · noch ${Math.ceil(stepLeft)} s` : `Wiederholung von ${ph.reps}`;
+  } else clock.textContent = fmtClock(leftMs / 1000);
   if (bar) bar.style.width = `${Math.min(100, Math.max(0, (1 - leftMs / 1000 / ph.seconds) * 100))}%`;
 }
 
@@ -672,7 +711,8 @@ function programSeconds(mode, rec) {
     if (rec && blockDone(rec, mode, b)) continue;
     for (const it of b.items) {
       const n = it.sides ? 2 : 1;
-      const per = b.type === 'timer' ? it.value : st.strengthPacing === 'tempo' ? it.value * st.repSeconds : 0;
+      const repLen = parseFlow(it.flow, st.repSeconds).reduce((x, y) => x + y.sec, 0);
+      const per = b.type === 'timer' ? it.value : st.strengthPacing === 'tempo' ? it.value * repLen : 0;
       sec += n * (per + st.prepSeconds);
     }
     sec += st.blockBreakSeconds;
@@ -755,7 +795,7 @@ function renderTimer() {
     </div>
     <div class="timer-clock">
       <div class="clock ${ph.kind === 'prep' ? 'prep' : ''}" id="clock" role="timer" aria-live="off">0</div>
-      ${sub ? `<p class="clock-sub">${sub}</p>` : ''}
+      ${sub ? `<p class="clock-sub" id="clock-sub">${sub}</p>` : ''}
       <div class="progress"><i id="bar"></i></div>
       <p class="muted small">${nextText}</p>
     </div>
@@ -855,6 +895,12 @@ function renderRoutineEditor(mode) {
                 <input type="number" inputmode="numeric" min="1" max="3600" id="v-${mode}-${b.id}-${i}" value="${it.value}" data-edit="value" data-mode="${mode}" data-block="${b.id}" data-i="${i}" /></div>
               <label class="toggle small">beide Seiten <input type="checkbox" ${it.sides ? 'checked' : ''} data-edit="sides" data-mode="${mode}" data-block="${b.id}" data-i="${i}" /></label>
             </div>
+            ${
+              b.type === 'check'
+                ? `<div class="field"><label class="small muted" for="f-${mode}-${b.id}-${i}">Ablauf pro Wiederholung</label>
+              <input type="text" id="f-${mode}-${b.id}-${i}" value="${esc(it.flow || '')}" placeholder="z. B. Runter 2 · Halten 1 · Hoch 2" data-edit="flow" data-mode="${mode}" data-block="${b.id}" data-i="${i}" /></div>`
+                : ''
+            }
             <div class="row">
               <button class="icon-btn" data-act="move" data-dir="-1" data-mode="${mode}" data-block="${b.id}" data-i="${i}" aria-label="nach oben" ${i === 0 ? 'disabled' : ''}>↑</button>
               <button class="icon-btn" data-act="move" data-dir="1" data-mode="${mode}" data-block="${b.id}" data-i="${i}" aria-label="nach unten" ${i === b.items.length - 1 ? 'disabled' : ''}>↓</button>
@@ -906,9 +952,9 @@ function renderSettings() {
       ${
         s.strengthPacing === 'tempo'
           ? `<div class="field">
-        <label for="rep">Sekunden pro Wiederholung</label>
+        <label for="rep">Sekunden pro Wiederholung (für Übungen ohne eigenen Ablauf)</label>
         <input type="number" id="rep" min="2" max="10" inputmode="numeric" value="${s.repSeconds}" data-edit="rep" />
-        <p class="muted small">Ruhiger Takt mit leisem Ton pro Wiederholung. Weiteratmen, nicht pressen.</p>
+        <p class="muted small">Jede Wiederholung läuft nach dem Ablauf der Übung (z. B. Runter 2 · Halten 1 · Hoch 2). Weiteratmen, nicht pressen.</p>
       </div>`
           : '<p class="muted small">Die App zeigt die Übung und wartet, bis du „Fertig“ tippst.</p>'
       }
@@ -1010,7 +1056,7 @@ app.addEventListener('click', (e) => {
       return;
     case 'add-item': {
       const { block } = findItem(ds);
-      block.items.push({ name: 'Neue Übung', text: '', value: block.type === 'timer' ? 30 : 8, sides: false });
+      block.items.push({ name: 'Neue Übung', text: '', value: block.type === 'timer' ? 30 : 8, sides: false, flow: block.type === 'check' ? 'Hoch 2 · Runter 2' : '' });
       save();
       break;
     }
@@ -1128,6 +1174,7 @@ app.addEventListener('change', (e) => {
       const it = block.items[i];
       if (ds.edit === 'name') it.name = el.value.slice(0, 80);
       if (ds.edit === 'text') it.text = el.value.slice(0, 400);
+      if (ds.edit === 'flow') it.flow = el.value.slice(0, 120);
       if (ds.edit === 'value') {
         it.value = clampInt(el.value, 1, 3600);
         el.value = it.value;
