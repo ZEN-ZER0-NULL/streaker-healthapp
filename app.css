@@ -635,7 +635,7 @@ kbd {
     grid-template-columns: repeat(auto-fit, minmax(22rem, 1fr));
     align-items: start;
   }
-  .main-col .card:last-child:nth-child(odd) {
+  .main-col > .card:last-child {
     grid-column: 1 / -1;
   }
 
@@ -721,4 +721,24 @@ kbd {
   background: linear-gradient(to top, rgba(203, 166, 247, 0.5) 50%, var(--surface) 50%);
   border-color: var(--line-strong);
   color: var(--text);
+}
+
+/* Gesamtprogramm */
+.program {
+  border-color: var(--accent);
+  background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--surface);
+}
+.clock-sub {
+  text-align: center;
+  font-size: var(--fs-xl);
+  color: var(--muted);
+  margin: calc(-1 * var(--s2)) 0 var(--s3);
+}
+@media (min-width: 1000px) {
+  .main-col .program {
+    grid-column: 1 / -1;
+  }
+  .clock-sub {
+    font-size: 2rem;
+  }
 }
