@@ -1,6 +1,6 @@
 /* STREAKER Service Worker: cacht die App vollständig, damit sie offline läuft.
    Kein Fremd-Code, keine externen Requests. Bei jeder Änderung an einer Datei VERSION erhöhen. */
-const VERSION = '1.3.1';
+const VERSION = '1.4.0';
 const CACHE = `streaker-${VERSION}`;
 const URLS = ['./', 'index.html', 'app.css', 'app.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png'];
 

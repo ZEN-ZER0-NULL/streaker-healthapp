@@ -353,45 +353,6 @@ textarea {
   color: var(--accent);
 }
 
-/* Abhak-Liste */
-.check {
-  display: flex;
-  gap: var(--s3);
-  align-items: flex-start;
-  text-align: left;
-  width: 100%;
-  min-height: 56px;
-  padding: var(--s3) var(--s4);
-  border-radius: var(--radius-s);
-  background: var(--surface);
-  border: 1px solid var(--line);
-  color: var(--text);
-}
-.check .box {
-  flex: none;
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
-  border: 2px solid var(--line-strong);
-  display: grid;
-  place-items: center;
-  margin-top: 2px;
-  font-weight: 700;
-  color: var(--on-accent);
-}
-.check[aria-checked='true'] .box {
-  background: var(--accent);
-  border-color: var(--accent);
-}
-.check[aria-checked='true'] .name {
-  color: var(--muted);
-}
-.check small {
-  display: block;
-  color: var(--muted);
-  font-size: var(--fs-s);
-}
-
 /* Timer: aus 2 m lesbar */
 /* Wird bei jedem Phasenwechsel neu gezeichnet: ohne Einblend-Animation */
 .timer-screen {
@@ -576,7 +537,7 @@ kbd {
   color: var(--text);
 }
 .side-col,
-.main-col,
+.focus-col,
 .months,
 .routines,
 .settings-grid {
@@ -630,13 +591,12 @@ kbd {
     position: sticky;
     top: var(--s5);
   }
-  .main-col {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(22rem, 1fr));
-    align-items: start;
+  .focus .overview {
+    font-size: var(--fs-l);
   }
-  .main-col > .card:last-child {
-    grid-column: 1 / -1;
+  .focus .primary.big {
+    min-height: 96px;
+    font-size: var(--fs-xl);
   }
 
   /* Kalender: drei Monate nebeneinander */
@@ -723,10 +683,29 @@ kbd {
   color: var(--text);
 }
 
-/* Gesamtprogramm */
-.program {
+/* Heute: eine Fokus-Karte für den nächsten Durchgang */
+.focus {
   border-color: var(--accent);
   background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--surface);
+  gap: var(--s4);
+}
+.overview {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.overview li {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--s3);
+  padding: var(--s2) 0;
+  border-bottom: 1px solid var(--line);
+}
+.overview li:last-child {
+  border-bottom: 0;
+}
+.overview li.done {
+  color: var(--muted);
 }
 .clock-sub {
   text-align: center;
@@ -735,9 +714,6 @@ kbd {
   margin: calc(-1 * var(--s2)) 0 var(--s3);
 }
 @media (min-width: 1000px) {
-  .main-col .program {
-    grid-column: 1 / -1;
-  }
   .clock-sub {
     font-size: 2rem;
   }
