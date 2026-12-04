@@ -60,7 +60,7 @@ Eine kleine Web-App (PWA) für eine bewusst leichte tägliche Routine: Aufwärme
 - Hüftbeuger: kleiner Ausfallschritt, Oberkörper aufrecht, Becken leicht nach vorn kippen, je Seite 15 s
 - Oberschenkel vorn: Ferse zum Po, am Bike festhalten, je Seite 15 s
 - Waden: Ausfallschritt, hintere Ferse am Boden, je Seite 15 s
-- Abschluss: aufrecht stehen, Schultern locker, 30 s langes Ausatmen (länger aus als ein)
+- Abschluss: aufrecht stehen, Schultern locker, 30 s langes Ausatmen (länger aus als ein). Geführt mit Atem-Kreis: Einatmen 4 s · Ausatmen 6 s, ohne Luftanhalten (einstellbar)
 
 **Mini-Tag:** 2 Min Rad, Kniebeugen und Liegestütze je 5 Wdh., 1 Min Stretching (Nacken und Abschluss-Atmung).
 
