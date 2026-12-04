@@ -815,6 +815,7 @@ function renderCalendar() {
       <div class="card stat desktop-only"><b>${st.total}</b><span class="muted small">Tage insgesamt</span></div>
       <div class="card stat desktop-only"><b>${cur.full + cur.mini}</b><span class="muted small">Tage im ${MONTHS[m - 1]}</span></div>
     </div>
+    <p class="muted small">${st.jokerUsedThisWeek ? 'Joker diese Woche: eingesetzt' : 'Joker diese Woche: verfügbar'}</p>
     <div class="months">${extra}<div>${cur.html}</div></div>
     <p class="muted small">Im ${MONTHS[m - 1]}: ${plural(cur.full, 'normaler Tag', 'normale Tage')}, ${plural(cur.mini, 'Mini-Tag', 'Mini-Tage')}. Insgesamt ${plural(st.total, 'Tag', 'Tage')}.</p>
   </div>`;
