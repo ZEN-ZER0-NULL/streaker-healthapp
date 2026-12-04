@@ -847,3 +847,29 @@ kbd {
     height: 34vh;
   }
 }
+.fig-far {
+  opacity: 0.45;
+}
+.fig-wrap .fig,
+.fig {
+  max-width: 100%;
+}
+/* Beim Abschluss steht die Figur klein im Atem-Kreis */
+.orb-wrap > * {
+  grid-area: 1 / 1;
+}
+.fig.fig-small {
+  width: clamp(5.5rem, 19vw, 8.5rem);
+  height: auto;
+  position: relative;
+}
+@media (min-width: 1000px) {
+  .fig.fig-small {
+    width: 20vh;
+    height: auto;
+  }
+  /* Mit Bild etwas kleinere Uhr, damit beides in die Spalte passt */
+  .timer-clock.has-fig .clock:not(.cue) {
+    font-size: min(11vw, 26vh);
+  }
+}
