@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2400 720" width="2400" height="720" role="img" aria-label="STREAKER – Kleine Schritte, jeden Tag">
+  <defs>
+    <linearGradient id="grund" x1="0" x2="1" y1="0" y2="1">
+      <stop offset="0" stop-color="#11111b"/>
+      <stop offset="0.55" stop-color="#181825"/>
+      <stop offset="1" stop-color="#24243a"/>
+    </linearGradient>
+    <radialGradient id="schimmer" cx="0.78" cy="0.5" r="0.45">
+      <stop offset="0" stop-color="#cba6f7" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#cba6f7" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="schimmer2" cx="0.6" cy="0.05" r="0.4">
+      <stop offset="0" stop-color="#89b4fa" stop-opacity="0.10"/>
+      <stop offset="1" stop-color="#89b4fa" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="14" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <clipPath id="rund"><rect width="2400" height="720" rx="48"/></clipPath>
+  </defs>
+  <g clip-path="url(#rund)">
+    <rect width="2400" height="720" fill="url(#grund)"/>
+    <rect width="2400" height="720" fill="url(#schimmer)"/>
+    <rect width="2400" height="720" fill="url(#schimmer2)"/>
+    <!-- Sterne -->
+    <g fill="#cdd6f4">
+      <circle cx="1480" cy="110" r="3" opacity="0.7"/><circle cx="1620" cy="190" r="2" opacity="0.5"/>
+      <circle cx="1890" cy="90" r="3" opacity="0.6"/><circle cx="2210" cy="150" r="2.5" opacity="0.6"/>
+      <circle cx="2290" cy="560" r="2" opacity="0.5"/><circle cx="1430" cy="600" r="2.5" opacity="0.4"/>
+      <circle cx="2100" cy="640" r="2" opacity="0.4"/><circle cx="1720" cy="660" r="2" opacity="0.35"/>
+    </g>
+    <!-- Wochen-Raster: gefüllt = Tag erledigt, Rahmen = Mini-Tag, gestrichelt = Joker -->
+    <g transform="translate(1440 170)">
+      <g font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif" font-size="30" fill="#a6adc8" text-anchor="middle">
+        <text x="50" y="0">Mo</text><text x="170" y="0">Di</text><text x="290" y="0">Mi</text><text x="410" y="0">Do</text><text x="530" y="0">Fr</text><text x="650" y="0">Sa</text><text x="770" y="0">So</text>
+      </g>
+      <g transform="translate(0 40)">
+        <rect x="0" y="0" width="100" height="100" rx="24" fill="#cba6f7" opacity="0.55"/>
+        <rect x="120" y="0" width="100" height="100" rx="24" fill="#cba6f7" opacity="0.65"/>
+        <rect x="240" y="0" width="100" height="100" rx="24" fill="none" stroke="#cba6f7" stroke-width="6" opacity="0.8"/>
+        <rect x="360" y="0" width="100" height="100" rx="24" fill="#cba6f7" opacity="0.75"/>
+        <rect x="480" y="0" width="100" height="100" rx="24" fill="#cba6f7" opacity="0.8"/>
+        <rect x="600" y="0" width="100" height="100" rx="24" fill="none" stroke="#585b70" stroke-width="6" stroke-dasharray="14 10"/>
+        <rect x="720" y="0" width="100" height="100" rx="24" fill="#cba6f7" opacity="0.85"/>
+      </g>
+      <g transform="translate(0 160)">
+        <rect x="0" y="0" width="100" height="100" rx="24" fill="#cba6f7" opacity="0.88"/>
+        <rect x="120" y="0" width="100" height="100" rx="24" fill="none" stroke="#cba6f7" stroke-width="6"/>
+        <rect x="240" y="0" width="100" height="100" rx="24" fill="#cba6f7" opacity="0.92"/>
+        <rect x="360" y="0" width="100" height="100" rx="24" fill="#cba6f7" opacity="0.95"/>
+        <rect x="480" y="0" width="100" height="100" rx="24" fill="#cba6f7" filter="url(#glow)"/>
+        <rect x="600" y="0" width="100" height="100" rx="24" fill="#1e1e2e" stroke="#313244" stroke-width="4"/>
+        <rect x="720" y="0" width="100" height="100" rx="24" fill="#1e1e2e" stroke="#313244" stroke-width="4"/>
+        <rect x="472" y="-8" width="116" height="116" rx="30" fill="none" stroke="#cdd6f4" stroke-width="4" opacity="0.8"/>
+      </g>
+      <!-- Streak-Zähler -->
+      <g transform="translate(0 310)" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif">
+        <rect x="0" y="0" width="820" height="110" rx="36" fill="#1e1e2e" stroke="#313244" stroke-width="3"/>
+        <text x="60" y="74" font-size="60" font-weight="600" fill="#cdd6f4">11</text>
+        <text x="150" y="70" font-size="32" fill="#a6adc8">Tage in Folge · ohne Druck</text>
+      </g>
+    </g>
+    <!-- Text links -->
+    <g font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif">
+      <text x="144" y="345" font-size="168" font-weight="600" letter-spacing="-3" fill="#cdd6f4">STREAKER</text>
+      <text x="148" y="460" font-size="58" fill="#a6adc8">Kleine Schritte, jeden Tag</text>
+      <rect x="146" y="532" width="720" height="70" rx="35" fill="none" stroke="#cba6f7" stroke-width="3"/>
+      <text x="506" y="579" text-anchor="middle" font-size="30" font-weight="700" letter-spacing="5" fill="#cba6f7">OFFLINE · OHNE TRACKING</text>
+    </g>
+  </g>
+</svg>
