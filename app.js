@@ -3,7 +3,7 @@
 'use strict';
 
 const STORE_KEY = 'streaker.v1';
-const APP_VERSION = '1.3.0';
+const APP_VERSION = '1.3.1';
 
 /* ---------- Standard-Routine (Texte exakt nach Vorgabe) ---------- */
 
@@ -726,7 +726,13 @@ function renderToday() {
             </button>`;
           })
           .join('');
-        return `<section class="card options">${head}${hint}${list}</section>`;
+        const allOn = b.items.every((_, i) => p[`${b.id}:${i}`]);
+        const tempoBtn = allOn
+          ? ''
+          : `<button class="primary big" data-act="start" data-block="${b.id}">${
+              state.settings.strengthPacing === 'tempo' ? `Im Takt starten · ${state.settings.repSeconds} s/Wdh.` : 'Geführt starten'
+            }</button>`;
+        return `<section class="card options">${head}${hint}${tempoBtn}${list}</section>`;
       }
       const list = b.items
         .map((it) => `<li><b>${esc(it.name)}</b> · ${esc(itemAmount(b, it))}${it.text ? `<br><span class="muted small">${esc(it.text)}</span>` : ''}</li>`)
