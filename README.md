@@ -64,7 +64,7 @@ Eine kleine Web-App (PWA) für eine bewusst leichte tägliche Routine: Aufwärme
 
 **Mini-Tag:** 2 Min Rad, Kniebeugen und Liegestütze je 5 Wdh., 1 Min Stretching (Nacken und Abschluss-Atmung).
 
-Vor jeder Timer-Übung gibt es standardmäßig 5 Sekunden Vorlauf zum Umstellen und Seitenwechseln. In den Einstellungen lässt sich das auf 0 setzen.
+Zwischen Rad, Kraft und Stretching gibt es 30 Sekunden Pause zum Wechseln, vor jeder Übung 5 Sekunden Vorlauf zum Umstellen und Seitenwechseln. Beides ist in den Einstellungen änderbar.
 
 ## Installieren (Android)
 

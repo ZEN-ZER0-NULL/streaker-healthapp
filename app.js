@@ -3,7 +3,7 @@
 'use strict';
 
 const STORE_KEY = 'streaker.v1';
-const APP_VERSION = '1.4.1';
+const APP_VERSION = '1.4.2';
 
 /* ---------- Standard-Routine (Texte exakt nach Vorgabe) ---------- */
 
@@ -83,6 +83,7 @@ const DEFAULT_SETTINGS = {
   vibrate: true,
   voice: true,
   prepSeconds: 5,
+  blockBreakSeconds: 30, // Pause zum Wechsel zwischen Rad, Kraft und Stretching
   sessionsPerDay: 2,
   strengthPacing: 'tempo', // 'tempo': fester Takt pro Wiederholung, 'manual': eigenes Tempo + Fertig
   repSeconds: 4,
@@ -107,6 +108,7 @@ function normalize(raw) {
   if (rs.strengthPacing === 'tempo' || rs.strengthPacing === 'manual') s.settings.strengthPacing = rs.strengthPacing;
   if (Number.isFinite(rs.repSeconds)) s.settings.repSeconds = clampInt(rs.repSeconds, 2, 10);
   if (Number.isFinite(rs.sessionsPerDay)) s.settings.sessionsPerDay = clampInt(rs.sessionsPerDay, 1, 3);
+  if (Number.isFinite(rs.blockBreakSeconds)) s.settings.blockBreakSeconds = clampInt(rs.blockBreakSeconds, 0, 180);
   if (Number.isFinite(rs.prepSeconds)) s.settings.prepSeconds = clampInt(rs.prepSeconds, 0, 30);
   if (rs.routines && typeof rs.routines === 'object') {
     for (const mode of ['full', 'mini']) {
@@ -431,21 +433,25 @@ function buildPhases(blocks) {
   const pacing = state.settings.strengthPacing;
   const repSec = state.settings.repSeconds;
   const phases = [];
-  for (const block of blocks) {
+  const brk = state.settings.blockBreakSeconds;
+  blocks.forEach((block, bi) => {
     block.items.forEach((item, i) => {
       const sides = item.sides ? [1, 2] : [0];
       for (const side of sides) {
         const label = side === 1 ? 'Erste Seite' : side === 2 ? 'Zweite Seite' : '';
         const announce = side === 2 ? 'side' : 'item';
         const base = { block, item, i, side, label };
-        if (prep > 0) phases.push({ ...base, kind: 'prep', seconds: prep, announce });
-        const a = prep > 0 ? null : announce;
+        // Vor jedem neuen Block (außer dem ersten) die längere Wechsel-Pause.
+        const isBreak = bi > 0 && i === 0 && side !== 2 && brk > 0;
+        const lead = isBreak ? brk : prep;
+        if (lead > 0) phases.push({ ...base, kind: 'prep', seconds: lead, announce, isBreak });
+        const a = lead > 0 ? null : announce;
         if (block.type === 'timer') phases.push({ ...base, kind: 'work', seconds: item.value, announce: a });
         else if (pacing === 'manual') phases.push({ ...base, kind: 'manual', seconds: Infinity, reps: item.value, announce: a });
         else phases.push({ ...base, kind: 'reps', seconds: item.value * repSec, reps: item.value, repSec, announce: a });
       }
     });
-  }
+  });
   return phases;
 }
 
@@ -669,6 +675,7 @@ function programSeconds(mode, rec) {
       const per = b.type === 'timer' ? it.value : st.strengthPacing === 'tempo' ? it.value * st.repSeconds : 0;
       sec += n * (per + st.prepSeconds);
     }
+    sec += st.blockBreakSeconds;
   }
   return Math.round(sec / 60) * 60 || sec;
 }
@@ -723,7 +730,7 @@ function renderTimer() {
   const works = timer.phases.filter(isWork);
   const workIdx = timer.phases.slice(0, timer.idx + 1).filter(isWork).length + (ph.kind === 'prep' ? 1 : 0);
   const next = timer.phases.slice(timer.idx + 1).find(isWork);
-  const prepText = ph.side === 2 ? 'Seite wechseln' : 'Gleich: in Position gehen';
+  const prepText = ph.isBreak ? `Pause · gleich: ${ph.block.title}` : ph.side === 2 ? 'Seite wechseln' : 'Gleich: in Position gehen';
   const all = state.settings.routines[timer.mode];
   const where = `${esc(ph.block.title)} (Block ${all.indexOf(ph.block) + 1} von ${all.length})`;
   const sub =
@@ -880,7 +887,12 @@ function renderSettings() {
         <p class="muted small">Was vor dieser Uhrzeit passiert, zählt noch zum Vortag.</p>
       </div>
       <div class="field">
-        <label for="prep">Vorlauf vor jeder Timer-Übung (Sekunden)</label>
+        <label for="brk">Pause zwischen den Blöcken (Sekunden)</label>
+        <input type="number" id="brk" min="0" max="180" inputmode="numeric" value="${s.blockBreakSeconds}" data-edit="brk" />
+        <p class="muted small">Zum Wechseln zwischen Rad, Kraft und Stretching.</p>
+      </div>
+      <div class="field">
+        <label for="prep">Vorlauf vor jeder Übung (Sekunden)</label>
         <input type="number" id="prep" min="0" max="30" inputmode="numeric" value="${s.prepSeconds}" data-edit="prep" />
         <p class="muted small">Zeit zum Umstellen und Seitenwechseln. 0 schaltet den Vorlauf ab.</p>
       </div>
@@ -1073,6 +1085,10 @@ app.addEventListener('change', (e) => {
   switch (ds.edit) {
     case 'boundary':
       if (/^\d{2}:\d{2}$/.test(el.value)) s.dayBoundary = el.value;
+      break;
+    case 'brk':
+      s.blockBreakSeconds = clampInt(el.value, 0, 180);
+      el.value = s.blockBreakSeconds;
       break;
     case 'prep':
       s.prepSeconds = clampInt(el.value, 0, 30);
