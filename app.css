@@ -602,7 +602,7 @@ kbd {
   /* Timer: aus 2 m lesbar, Uhr so groß wie der Bildschirm erlaubt */
   .timer-screen {
     display: grid;
-    grid-template-columns: minmax(18rem, 30rem) 1fr;
+    grid-template-columns: minmax(18rem, 30rem) minmax(0, 1fr);
     grid-template-rows: auto 1fr auto;
     grid-template-areas:
       'top clock'
@@ -768,12 +768,38 @@ kbd {
 
 /* Geführte Wiederholung: großes Kommando-Wort statt Zahl */
 .clock.cue {
-  font-size: clamp(4rem, 20vw, 9rem);
+  font-size: clamp(3.5rem, 16vw, 9rem);
   letter-spacing: -0.01em;
   color: var(--accent);
 }
 @media (min-width: 1000px) {
   .clock.cue {
-    font-size: min(14vw, 34vh);
+    font-size: min(9vw, 24vh);
+  }
+}
+
+/* Atem-Kreis beim Abschluss: wächst beim Einatmen, schrumpft beim Ausatmen */
+.orb-wrap {
+  display: grid;
+  place-items: center;
+  height: clamp(9rem, 32vw, 14rem);
+}
+.orb {
+  width: clamp(9rem, 32vw, 14rem);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(203, 166, 247, 0.55), rgba(203, 166, 247, 0.12) 70%);
+  border: 2px solid var(--accent);
+  transform: scale(0.55);
+  transition: transform 0.2s linear;
+}
+@media (min-width: 1000px) {
+  .orb-wrap,
+  .orb {
+    height: 34vh;
+    width: 34vh;
+  }
+  .orb-wrap {
+    width: 100%;
   }
 }

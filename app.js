@@ -3,7 +3,7 @@
 'use strict';
 
 const STORE_KEY = 'streaker.v1';
-const APP_VERSION = '1.5.0';
+const APP_VERSION = '1.5.1';
 
 /* ---------- Standard-Routine (Texte exakt nach Vorgabe) ---------- */
 
@@ -42,7 +42,7 @@ const DEFAULT_ROUTINES = {
         { name: 'Hüftbeuger', text: 'Kleiner Ausfallschritt, Oberkörper aufrecht, Becken leicht nach vorn kippen.', value: 15, sides: true },
         { name: 'Oberschenkel vorn', text: 'Ferse zum Po, am Bike festhalten.', value: 15, sides: true },
         { name: 'Waden', text: 'Ausfallschritt, hintere Ferse am Boden.', value: 15, sides: true },
-        { name: 'Abschluss', text: 'Aufrecht stehen, Schultern locker, langes Ausatmen (länger aus als ein).', value: 30, sides: false },
+        { name: 'Abschluss', text: 'Aufrecht stehen, Schultern locker, langes Ausatmen (länger aus als ein).', value: 30, sides: false, flow: 'Einatmen 4 · Ausatmen 6' },
       ],
     },
   ],
@@ -71,7 +71,7 @@ const DEFAULT_ROUTINES = {
       hint: STRETCH_HINT,
       items: [
         { name: 'Nacken', text: 'Ohr Richtung Schulter.', value: 15, sides: true },
-        { name: 'Abschluss', text: 'Aufrecht stehen, Schultern locker, langes Ausatmen (länger aus als ein).', value: 30, sides: false },
+        { name: 'Abschluss', text: 'Aufrecht stehen, Schultern locker, langes Ausatmen (länger aus als ein).', value: 30, sides: false, flow: 'Einatmen 4 · Ausatmen 6' },
       ],
     },
   ],
@@ -451,7 +451,12 @@ function buildPhases(blocks) {
         const lead = isBreak ? brk : prep;
         if (lead > 0) phases.push({ ...base, kind: 'prep', seconds: lead, announce, isBreak });
         const a = lead > 0 ? null : announce;
-        if (block.type === 'timer') phases.push({ ...base, kind: 'work', seconds: item.value, announce: a });
+        if (block.type === 'timer') {
+          // Optionaler Takt in einer Timer-Übung, z. B. Atmung beim Abschluss (ohne Luftanhalten).
+          const steps = item.flow ? parseFlow(item.flow, 0) : null;
+          const cyc = steps && steps[0].label ? { steps, repLen: steps.reduce((x, y) => x + y.sec, 0), reps: Infinity } : {};
+          phases.push({ ...base, kind: 'work', seconds: item.value, announce: a, ...cyc });
+        }
         else if (pacing === 'manual') phases.push({ ...base, kind: 'manual', seconds: Infinity, reps: item.value, announce: a });
         else {
           const steps = parseFlow(item.flow, repSec);
@@ -552,7 +557,7 @@ function tick() {
     return;
   }
   const ph = timer.phases[timer.idx];
-  if (ph.kind === 'reps') {
+  if (ph.steps) {
     const { rep, step } = repState(ph, timer.endAt - now);
     const key = rep * 100 + step;
     if (key !== timer.lastRep) {
@@ -587,7 +592,7 @@ function repState(ph, leftMs) {
     t -= ph.steps[step].sec;
     step++;
   }
-  return { rep, step, stepLeft: Math.max(0, ph.steps[step].sec - t) };
+  return { rep, step, stepLeft: Math.max(0, ph.steps[step].sec - t), stepFrac: Math.min(1, t / ph.steps[step].sec) };
 }
 
 function togglePause() {
@@ -655,7 +660,20 @@ function paintTimer() {
     return;
   }
   const leftMs = timer.paused ? timer.remaining : timer.endAt - Date.now();
-  if (ph.kind === 'reps') {
+  if (ph.kind === 'work' && ph.steps) {
+    // Atem-Takt: Kommando groß, Kreis wächst beim Einatmen und schrumpft beim Ausatmen.
+    const { step, stepLeft, stepFrac } = repState(ph, leftMs);
+    clock.textContent = ph.steps[step].label;
+    clock.classList.add('cue');
+    const sub = document.getElementById('clock-sub');
+    if (sub) sub.textContent = `noch ${Math.ceil(stepLeft)} s · gesamt ${fmtClock(leftMs / 1000)}`;
+    const orb = document.getElementById('orb');
+    if (orb) {
+      const grow = step % 2 === 0;
+      const f = grow ? stepFrac : 1 - stepFrac;
+      orb.style.transform = `scale(${(0.55 + 0.45 * f).toFixed(3)})`;
+    }
+  } else if (ph.kind === 'reps') {
     const { rep, step, stepLeft } = repState(ph, leftMs);
     const label = ph.steps[step].label;
     clock.textContent = label || String(rep);
@@ -773,8 +791,10 @@ function renderTimer() {
   const prepText = ph.isBreak ? `Pause · gleich: ${ph.block.title}` : ph.side === 2 ? 'Seite wechseln' : 'Gleich: in Position gehen';
   const all = state.settings.routines[timer.mode];
   const where = `${esc(ph.block.title)} (Block ${all.indexOf(ph.block) + 1} von ${all.length})`;
-  const sub =
-    ph.kind === 'reps'
+  const breath = ph.kind === 'work' && ph.steps;
+  const sub = breath
+    ? ' '
+    : ph.kind === 'reps'
       ? `Wiederholung von ${ph.reps}`
       : ph.kind === 'manual'
         ? 'Wiederholungen in deinem Tempo'
@@ -794,6 +814,7 @@ function renderTimer() {
       ${ph.item.text ? `<p class="muted">${esc(ph.item.text)}</p>` : ''}
     </div>
     <div class="timer-clock">
+      ${breath ? '<div class="orb-wrap" aria-hidden="true"><div class="orb" id="orb"></div></div>' : ''}
       <div class="clock ${ph.kind === 'prep' ? 'prep' : ''}" id="clock" role="timer" aria-live="off">0</div>
       ${sub ? `<p class="clock-sub" id="clock-sub">${sub}</p>` : ''}
       <div class="progress"><i id="bar"></i></div>
@@ -896,9 +917,9 @@ function renderRoutineEditor(mode) {
               <label class="toggle small">beide Seiten <input type="checkbox" ${it.sides ? 'checked' : ''} data-edit="sides" data-mode="${mode}" data-block="${b.id}" data-i="${i}" /></label>
             </div>
             ${
-              b.type === 'check'
-                ? `<div class="field"><label class="small muted" for="f-${mode}-${b.id}-${i}">Ablauf pro Wiederholung</label>
-              <input type="text" id="f-${mode}-${b.id}-${i}" value="${esc(it.flow || '')}" placeholder="z. B. Runter 2 · Halten 1 · Hoch 2" data-edit="flow" data-mode="${mode}" data-block="${b.id}" data-i="${i}" /></div>`
+              true
+                ? `<div class="field"><label class="small muted" for="f-${mode}-${b.id}-${i}">${b.type === 'check' ? 'Ablauf pro Wiederholung' : 'Takt (optional, ohne Luftanhalten)'}</label>
+              <input type="text" id="f-${mode}-${b.id}-${i}" value="${esc(it.flow || '')}" placeholder="${b.type === 'check' ? 'z. B. Runter 2 · Halten 1 · Hoch 2' : 'optional, z. B. Einatmen 4 · Ausatmen 6'}" data-edit="flow" data-mode="${mode}" data-block="${b.id}" data-i="${i}" /></div>`
                 : ''
             }
             <div class="row">
