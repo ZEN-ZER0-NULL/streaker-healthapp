@@ -3,7 +3,7 @@
 'use strict';
 
 const STORE_KEY = 'streaker.v1';
-const APP_VERSION = '1.5.1';
+const APP_VERSION = '1.6.0-preview';
 
 /* ---------- Standard-Routine (Texte exakt nach Vorgabe) ---------- */
 
@@ -643,6 +643,106 @@ function finishTimer() {
   if (!(!before && rec.done)) toast(program ? 'Durchgang erledigt.' : `${last.title} erledigt.`);
 }
 
+/* ---------- Übungsbilder ----------
+   Selbst gezeichnete Strichfiguren, direkt im Code: nichts wird nachgeladen.
+   Die Figur bewegt sich im Takt der Schritte: Runter/Strecken = hin, Halten = bleiben, Hoch/Zurück = zurück. */
+
+const FIGURES = {
+  Kniebeugen: squatFigure,
+};
+
+function figureFor(item) {
+  return item && FIGURES[item.name] ? FIGURES[item.name] : null;
+}
+
+/** Bewegungsgrad 0 (Ausgangsstellung) … 1 (Endstellung) für die aktuelle Phase. */
+function figureDepth(ph, leftMs) {
+  if (ph.kind !== 'reps' || !ph.steps) return 0;
+  const { step, stepFrac } = repState(ph, leftMs);
+  const label = (ph.steps[step].label || '').toLowerCase();
+  const ease = (x) => 0.5 - Math.cos(Math.PI * x) / 2;
+  if (/halt/.test(label)) return 1;
+  if (/hoch|zurück|auf/.test(label)) return 1 - ease(stepFrac);
+  if (/runter|streck|ab/.test(label)) return ease(stepFrac);
+  // Ohne Ablauf: eine sanfte Welle pro Wiederholung.
+  return Math.sin(Math.PI * stepFrac);
+}
+
+const P = (x, y) => `${x.toFixed(1)} ${y.toFixed(1)}`;
+const rad = (deg) => (deg * Math.PI) / 180;
+
+/** Ellbogen per Zwei-Gelenk-Kinematik: Schulter → Hand, Ellbogen nach unten außen. */
+function elbow(sx, sy, hx, hy, len) {
+  const dx = hx - sx;
+  const dy = hy - sy;
+  const d = Math.min(Math.hypot(dx, dy), len * 2 - 0.01);
+  const a = Math.atan2(dy, dx);
+  const b = Math.acos(d / (2 * len));
+  return [sx + len * Math.cos(a - b), sy + len * Math.sin(a - b)];
+}
+
+/** Kniebeuge am Bike, seitlich: Hände am Lenker, Rücken gerade, Hüfte nach hinten, nur leicht gebeugt. */
+function squatFigure(d) {
+  const ankle = [132, 186];
+  const a1 = rad(16 * d); // Schienbein kippt leicht nach vorn
+  const a2 = rad(44 * d); // Oberschenkel: Hüfte geht nach hinten
+  const a3 = rad(22 * d); // Oberkörper neigt sich gerade nach vorn, kein Rundrücken
+  const knee = [ankle[0] - 46 * Math.sin(a1), ankle[1] - 46 * Math.cos(a1)];
+  const hip = [knee[0] + 46 * Math.sin(a2), knee[1] - 46 * Math.cos(a2)];
+  const sh = [hip[0] - 56 * Math.sin(a3), hip[1] - 56 * Math.cos(a3)];
+  const head = [sh[0] - 17 * Math.sin(a3), sh[1] - 17 * Math.cos(a3)];
+  const hand = [100, 100];
+  const el = elbow(sh[0], sh[1], hand[0], hand[1], 36);
+  return {
+    body: `M${P(...ankle)} L${P(...knee)} L${P(...hip)} L${P(...sh)} M${P(...ankle)} L${P(ankle[0] - 18, ankle[1])} M${P(...sh)} L${P(...el)} L${P(...hand)}`,
+    head,
+    // Hilfslinie knapp hinter dem Rücken, parallel zur Wirbelsäule.
+    spine: [hip, head].map(([x, y]) => [x + 11 * Math.cos(a3), y - 11 * Math.sin(a3)]),
+    prop: `<g class="fig-prop">
+      <path d="M12 186 H188" class="fig-ground"/>
+      <path d="M22 186 H104 M40 186 L48 128 M36 122 H58 M48 150 L80 150 M80 186 L94 104 M86 100 H104"/>
+      <circle cx="66" cy="166" r="16"/>
+    </g>`,
+  };
+}
+
+function figureSvg(fig) {
+  const f = fig(0);
+  return `<div class="fig-wrap" aria-hidden="true">
+    <svg class="fig" id="fig" viewBox="0 0 200 200">
+      ${f.prop}
+      <line class="fig-spine" id="fig-spine" x1="0" y1="0" x2="0" y2="0"/>
+      <path class="fig-body" id="fig-body" d="${f.body}"/>
+      <circle class="fig-head" id="fig-head" cx="${f.head[0]}" cy="${f.head[1]}" r="11"/>
+    </svg>
+  </div>`;
+}
+
+function paintFigure(ph, leftMs) {
+  const svg = document.getElementById('fig');
+  const fig = figureFor(ph.item);
+  if (!svg || !fig) return;
+  const f = fig(figureDepth(ph, leftMs));
+  document.getElementById('fig-body').setAttribute('d', f.body);
+  const h = document.getElementById('fig-head');
+  h.setAttribute('cx', f.head[0].toFixed(1));
+  h.setAttribute('cy', f.head[1].toFixed(1));
+  // Hilfslinie entlang Rücken und Kopf: zeigt, dass der Rücken gerade bleibt.
+  const sp = document.getElementById('fig-spine');
+  const [a, b] = f.spine;
+  sp.setAttribute('x1', a[0].toFixed(1));
+  sp.setAttribute('y1', a[1].toFixed(1));
+  sp.setAttribute('x2', b[0].toFixed(1));
+  sp.setAttribute('y2', b[1].toFixed(1));
+}
+
+/** Flüssige Bewegung zwischen den Timer-Ticks, nur solange eine Figur sichtbar ist. */
+function animateFigure() {
+  if (!timer || timer.paused || !document.getElementById('fig')) return;
+  paintFigure(timer.phases[timer.idx], timer.endAt - Date.now());
+  requestAnimationFrame(animateFigure);
+}
+
 function fmtClock(sec) {
   sec = Math.max(0, Math.ceil(sec));
   if (sec < 60) return String(sec);
@@ -660,6 +760,7 @@ function paintTimer() {
     return;
   }
   const leftMs = timer.paused ? timer.remaining : timer.endAt - Date.now();
+  paintFigure(ph, leftMs);
   if (ph.kind === 'work' && ph.steps) {
     // Atem-Takt: Kommando groß, Kreis wächst beim Einatmen und schrumpft beim Ausatmen.
     const { step, stepLeft, stepFrac } = repState(ph, leftMs);
@@ -711,7 +812,10 @@ function render() {
   else if (view === 'calendar') app.innerHTML = renderCalendar();
   else if (view === 'settings') app.innerHTML = renderSettings();
   else app.innerHTML = renderToday();
-  if (timer) paintTimer();
+  if (timer) {
+    paintTimer();
+    requestAnimationFrame(animateFigure);
+  }
 }
 
 function fmtDuration(sec) {
@@ -815,6 +919,7 @@ function renderTimer() {
     </div>
     <div class="timer-clock">
       ${breath ? '<div class="orb-wrap" aria-hidden="true"><div class="orb" id="orb"></div></div>' : ''}
+      ${!breath && figureFor(ph.item) ? figureSvg(figureFor(ph.item)) : ''}
       <div class="clock ${ph.kind === 'prep' ? 'prep' : ''}" id="clock" role="timer" aria-live="off">0</div>
       ${sub ? `<p class="clock-sub" id="clock-sub">${sub}</p>` : ''}
       <div class="progress"><i id="bar"></i></div>
