@@ -3,7 +3,7 @@
 'use strict';
 
 const STORE_KEY = 'streaker.v1';
-const APP_VERSION = '1.1.0';
+const APP_VERSION = '1.3.0';
 
 /* ---------- Standard-Routine (Texte exakt nach Vorgabe) ---------- */
 
@@ -83,6 +83,10 @@ const DEFAULT_SETTINGS = {
   vibrate: true,
   voice: true,
   prepSeconds: 5,
+  sessionsPerDay: 2,
+  strengthPacing: 'tempo', // 'tempo': fester Takt pro Wiederholung, 'manual': eigenes Tempo + Fertig
+  repSeconds: 4,
+  partialCounts: false, // true: weniger Durchgänge als nötig zählen als Mini-Tag
   routines: DEFAULT_ROUTINES,
 };
 
@@ -99,7 +103,10 @@ function normalize(raw) {
   if (!raw || typeof raw !== 'object') return s;
   const rs = raw.settings && typeof raw.settings === 'object' ? raw.settings : {};
   if (typeof rs.dayBoundary === 'string' && /^\d{2}:\d{2}$/.test(rs.dayBoundary)) s.settings.dayBoundary = rs.dayBoundary;
-  for (const k of ['sound', 'vibrate', 'voice']) if (typeof rs[k] === 'boolean') s.settings[k] = rs[k];
+  for (const k of ['sound', 'vibrate', 'voice', 'partialCounts']) if (typeof rs[k] === 'boolean') s.settings[k] = rs[k];
+  if (rs.strengthPacing === 'tempo' || rs.strengthPacing === 'manual') s.settings.strengthPacing = rs.strengthPacing;
+  if (Number.isFinite(rs.repSeconds)) s.settings.repSeconds = clampInt(rs.repSeconds, 2, 10);
+  if (Number.isFinite(rs.sessionsPerDay)) s.settings.sessionsPerDay = clampInt(rs.sessionsPerDay, 1, 3);
   if (Number.isFinite(rs.prepSeconds)) s.settings.prepSeconds = clampInt(rs.prepSeconds, 0, 30);
   if (rs.routines && typeof rs.routines === 'object') {
     for (const mode of ['full', 'mini']) {
@@ -128,11 +135,22 @@ function normalize(raw) {
   if (raw.days && typeof raw.days === 'object') {
     for (const [k, d] of Object.entries(raw.days)) {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(k) || !d || typeof d !== 'object') continue;
-      s.days[k] = {
-        mode: d.mode === 'mini' ? 'mini' : 'full',
-        done: d.done === 'full' || d.done === 'mini' ? d.done : null,
-        progress: d.progress && typeof d.progress === 'object' ? d.progress : {},
+      const normSession = (x) => ({
+        mode: x && x.mode === 'mini' ? 'mini' : 'full',
+        done: x && (x.done === 'full' || x.done === 'mini') ? x.done : null,
+        progress: x && x.progress && typeof x.progress === 'object' ? x.progress : {},
+      });
+      // Ältere Exporte (v1.0/1.1) hatten genau einen Durchgang pro Tag.
+      const sessions = Array.isArray(d.sessions) ? d.sessions.slice(0, 3).map(normSession) : [normSession(d)];
+      const day = {
+        sessions,
+        active: clampInt(d.active ?? 0, 0, Math.max(0, sessions.length - 1)),
+        required: Array.isArray(d.sessions) ? clampInt(d.required ?? 2, 1, 3) : 1,
+        done: null,
+        partial: false,
       };
+      updateDay(day, s.settings);
+      s.days[k] = day;
     }
   }
   return s;
@@ -257,9 +275,52 @@ function computeStreaks() {
 
 /* ---------- Tagesfortschritt ---------- */
 
+function newSession() {
+  return { mode: 'full', done: null, progress: {} };
+}
+
 function dayRecord(k = todayKey(), create = true) {
-  if (!state.days[k] && create) state.days[k] = { mode: 'full', done: null, progress: {} };
-  return state.days[k];
+  if (!state.days[k] && create) {
+    state.days[k] = { sessions: [], active: 0, required: state.settings.sessionsPerDay, done: null, partial: false };
+  }
+  const day = state.days[k];
+  if (day && create && k === todayKey()) {
+    // Heute folgt immer der aktuellen Einstellung.
+    day.required = state.settings.sessionsPerDay;
+    while (day.sessions.length < day.required) day.sessions.push(newSession());
+    day.active = Math.min(day.active, day.required - 1);
+  }
+  return day;
+}
+
+function activeSession(day) {
+  return day.sessions[day.active];
+}
+
+/** Streak-Status des Tages aus seinen Durchgängen. */
+function updateDay(day, settings = state.settings) {
+  const done = day.sessions.filter((x) => x.done);
+  const anyMini = done.some((x) => x.done === 'mini');
+  if (done.length >= day.required) {
+    day.done = anyMini ? 'mini' : 'full';
+    day.partial = false;
+  } else if (done.length > 0) {
+    day.partial = true;
+    day.done = settings.partialCounts ? 'mini' : null;
+  } else {
+    day.done = null;
+    day.partial = false;
+  }
+}
+
+function sessionsDone(day) {
+  return day ? day.sessions.filter((x) => x.done).length : 0;
+}
+
+/** Nach einem fertigen Durchgang zum nächsten offenen wechseln. */
+function advanceSession(day) {
+  const next = day.sessions.findIndex((x) => !x.done);
+  if (next >= 0) day.active = next;
 }
 
 function modeProgress(rec, mode) {
@@ -358,31 +419,55 @@ function unlockScreen() {
   wakeLock = null;
 }
 
-/* ---------- Timer ---------- */
+/* ---------- Timer ----------
+   Ein Timer läuft entweder einen Block (z. B. nur Stretching) oder den ganzen Durchgang
+   am Stück (Aufwärmen → Kraft → Stretching). Kraftübungen laufen dann im Takt pro
+   Wiederholung oder warten auf "Fertig" (Einstellung strengthPacing). */
 
-let timer = null; // { mode, block, phases, idx, endAt, remaining, paused, interval }
+let timer = null; // { mode, session, blocks, phases, idx, endAt, remaining, paused, interval, lastRep }
 
-function buildPhases(block) {
+function buildPhases(blocks) {
   const prep = state.settings.prepSeconds;
+  const pacing = state.settings.strengthPacing;
+  const repSec = state.settings.repSeconds;
   const phases = [];
-  block.items.forEach((item, i) => {
-    const sides = item.sides ? [1, 2] : [0];
-    for (const side of sides) {
-      const label = side === 1 ? 'Erste Seite' : side === 2 ? 'Zweite Seite' : '';
-      const announce = side === 2 ? 'side' : 'item';
-      if (prep > 0) phases.push({ kind: 'prep', seconds: prep, item, i, side, label, announce });
-      phases.push({ kind: 'work', seconds: item.value, item, i, side, label, announce: prep > 0 ? null : announce });
-    }
-  });
+  for (const block of blocks) {
+    block.items.forEach((item, i) => {
+      const sides = item.sides ? [1, 2] : [0];
+      for (const side of sides) {
+        const label = side === 1 ? 'Erste Seite' : side === 2 ? 'Zweite Seite' : '';
+        const announce = side === 2 ? 'side' : 'item';
+        const base = { block, item, i, side, label };
+        if (prep > 0) phases.push({ ...base, kind: 'prep', seconds: prep, announce });
+        const a = prep > 0 ? null : announce;
+        if (block.type === 'timer') phases.push({ ...base, kind: 'work', seconds: item.value, announce: a });
+        else if (pacing === 'manual') phases.push({ ...base, kind: 'manual', seconds: Infinity, reps: item.value, announce: a });
+        else phases.push({ ...base, kind: 'reps', seconds: item.value * repSec, reps: item.value, repSec, announce: a });
+      }
+    });
+  }
   return phases;
 }
 
 function startTimer(mode, blockId) {
-  const block = state.settings.routines[mode].find((b) => b.id === blockId);
-  if (!block || !block.items.length) return;
+  const all = state.settings.routines[mode];
+  const blocks = (blockId ? all.filter((b) => b.id === blockId) : all).filter((b) => b.items.length);
+  if (!blocks.length) return;
   ensureAudio();
-  const phases = buildPhases(block);
-  timer = { mode, block, phases, idx: 0, endAt: Date.now() + phases[0].seconds * 1000, remaining: 0, paused: false, interval: null };
+  const phases = buildPhases(blocks);
+  timer = {
+    mode,
+    session: dayRecord().active,
+    program: !blockId,
+    blocks,
+    phases,
+    idx: 0,
+    endAt: Date.now() + phases[0].seconds * 1000,
+    remaining: 0,
+    paused: false,
+    interval: null,
+    lastRep: 0,
+  };
   lockScreen();
   enterPhase();
   timer.interval = setInterval(tick, 200);
@@ -391,6 +476,7 @@ function startTimer(mode, blockId) {
 
 function enterPhase() {
   const ph = timer.phases[timer.idx];
+  timer.lastRep = 0;
   if (ph.announce === 'side') {
     vibrate(150);
     if (!say('Seite wechseln')) {
@@ -399,9 +485,34 @@ function enterPhase() {
     }
   } else if (ph.announce === 'item') {
     if (!say(ph.item.name)) beep(880, 0.15);
-  } else if (ph.kind === 'work') {
+  } else if (ph.kind !== 'prep') {
     beep(880, 0.15);
   }
+}
+
+/** Block im aktiven Durchgang als erledigt eintragen (still, ohne Neuzeichnen). */
+function markBlock(block) {
+  const day = dayRecord();
+  const rec = day.sessions[timer.session] || activeSession(day);
+  const p = modeProgress(rec, timer.mode);
+  if (block.type === 'check') block.items.forEach((_, i) => (p.checks[`${block.id}:${i}`] = true));
+  else p.blocks[block.id] = true;
+}
+
+function goToPhase(idx, fromNow) {
+  const prev = timer.phases[timer.idx];
+  timer.idx = idx;
+  const ph = timer.phases[idx];
+  if (ph.block !== prev.block) {
+    // Ein Block ist komplett durch: sofort eintragen, falls später abgebrochen wird.
+    markBlock(prev.block);
+    const day = dayRecord();
+    updateDone(day.sessions[timer.session] || activeSession(day));
+    updateDay(day);
+    save();
+  }
+  timer.endAt = (fromNow ? Date.now() : timer.endAt) + ph.seconds * 1000;
+  if (timer.paused) timer.remaining = ph.seconds * 1000;
 }
 
 function tick() {
@@ -413,18 +524,33 @@ function tick() {
       finishTimer();
       return;
     }
-    timer.idx++;
-    timer.endAt += timer.phases[timer.idx].seconds * 1000;
+    goToPhase(timer.idx + 1, false);
     changed = true;
   }
   if (changed) {
     enterPhase();
     render();
-  } else paintTimer();
+    return;
+  }
+  const ph = timer.phases[timer.idx];
+  if (ph.kind === 'reps') {
+    const rep = currentRep(ph, timer.endAt - now);
+    if (rep !== timer.lastRep) {
+      if (timer.lastRep) beep(587, 0.07, 0, 0.15); // leiser Takt pro Wiederholung
+      timer.lastRep = rep;
+    }
+  }
+  paintTimer();
+}
+
+function currentRep(ph, leftMs) {
+  const elapsed = ph.seconds * 1000 - leftMs;
+  return Math.min(ph.reps, Math.floor(elapsed / (ph.repSec * 1000)) + 1);
 }
 
 function togglePause() {
   if (!timer) return;
+  if (timer.phases[timer.idx].kind === 'manual') return skipPhase();
   if (timer.paused) {
     timer.endAt = Date.now() + timer.remaining;
     timer.paused = false;
@@ -440,9 +566,7 @@ function togglePause() {
 function skipPhase() {
   if (!timer) return;
   if (timer.idx >= timer.phases.length - 1) return finishTimer();
-  timer.idx++;
-  timer.endAt = Date.now() + timer.phases[timer.idx].seconds * 1000;
-  if (timer.paused) timer.remaining = timer.phases[timer.idx].seconds * 1000;
+  goToPhase(timer.idx + 1, true);
   enterPhase();
   render();
 }
@@ -456,20 +580,20 @@ function stopTimer() {
 }
 
 function finishTimer() {
-  const { mode, block } = timer;
+  const { session, phases, program } = timer;
+  const last = phases[phases.length - 1].block;
+  markBlock(last);
   stopTimer();
   beep(784, 0.25);
   beep(988, 0.25, 0.3);
   beep(1175, 0.5, 0.6);
   vibrate([200, 100, 200, 100, 400]);
-  const rec = dayRecord();
+  const day = dayRecord();
+  const rec = day.sessions[session] || activeSession(day);
   const before = rec.done;
-  modeProgress(rec, mode).blocks[block.id] = true;
   updateDone(rec);
-  save();
-  render();
-  if (!before && rec.done) setTimeout(() => toast('Tag erledigt.'), 1200);
-  else toast(`${block.title} erledigt.`);
+  afterProgress(day, before, rec);
+  if (!(!before && rec.done)) toast(program ? 'Durchgang erledigt.' : `${last.title} erledigt.`);
 }
 
 function fmtClock(sec) {
@@ -482,10 +606,15 @@ function paintTimer() {
   const clock = document.getElementById('clock');
   if (!clock || !timer) return;
   const ph = timer.phases[timer.idx];
-  const left = (timer.paused ? timer.remaining : timer.endAt - Date.now()) / 1000;
-  clock.textContent = fmtClock(left);
   const bar = document.getElementById('bar');
-  if (bar) bar.style.width = `${Math.min(100, Math.max(0, (1 - left / ph.seconds) * 100))}%`;
+  if (ph.kind === 'manual') {
+    clock.textContent = String(ph.reps);
+    if (bar) bar.style.width = '0%';
+    return;
+  }
+  const leftMs = timer.paused ? timer.remaining : timer.endAt - Date.now();
+  clock.textContent = ph.kind === 'reps' ? String(currentRep(ph, leftMs)) : fmtClock(leftMs / 1000);
+  if (bar) bar.style.width = `${Math.min(100, Math.max(0, (1 - leftMs / 1000 / ph.seconds) * 100))}%`;
 }
 
 /* ---------- Rendering ---------- */
@@ -530,22 +659,54 @@ function fmtDuration(sec) {
   return s ? `${m} Min ${s} s` : `${m} Min`;
 }
 
+/** Ungefähre Gesamtdauer eines Durchgangs inkl. Vorlauf (bei eigenem Tempo ohne Kraft). */
+function programSeconds(mode) {
+  const st = state.settings;
+  let sec = 0;
+  for (const b of st.routines[mode]) {
+    for (const it of b.items) {
+      const n = it.sides ? 2 : 1;
+      const per = b.type === 'timer' ? it.value : st.strengthPacing === 'tempo' ? it.value * st.repSeconds : 0;
+      sec += n * (per + st.prepSeconds);
+    }
+  }
+  return Math.round(sec / 60) * 60 || sec;
+}
+
 function blockTotal(block) {
   return block.items.reduce((a, it) => a + it.value * (it.sides ? 2 : 1), 0);
 }
 
 function renderToday() {
   const k = todayKey();
-  const rec = dayRecord(k, false) || { mode: 'full', done: null, progress: {} };
+  const day = dayRecord(k);
+  const rec = activeSession(day);
   const mode = rec.mode;
+  const n = sessionsDone(day);
+  const multi = day.required > 1;
   const st = computeStreaks();
   const blocks = state.settings.routines[mode];
   let jokerLine = st.jokerUsedThisWeek ? 'Joker diese Woche: eingesetzt' : 'Joker diese Woche: verfügbar';
   if (st.pendingFreeze) jokerLine = 'Der Wochen-Joker überbrückt gestern.';
 
-  const doneCard = rec.done
-    ? `<div class="card hint"><b>Erledigt.</b> ${rec.done === 'mini' ? 'Mini-Tag, zählt für die Streak.' : 'Der Tag zählt für die Streak.'}</div>`
+  let doneCard = '';
+  if (n >= day.required) {
+    doneCard = `<div class="card hint"><b>Erledigt.</b> ${day.done === 'mini' ? 'Mini-Tag, zählt für die Streak.' : 'Der Tag zählt für die Streak.'}</div>`;
+  } else if (n > 0) {
+    doneCard = `<div class="card hint"><b>Durchgang ${n} von ${day.required} erledigt.</b> ${
+      state.settings.partialCounts ? 'Zählt schon als Mini-Tag.' : ''
+    }</div>`;
+  }
+  const sessionChips = multi
+    ? `<div class="row" role="group" aria-label="Durchgang wählen">${day.sessions
+        .slice(0, day.required)
+        .map(
+          (x, i) =>
+            `<button class="chip" data-act="session" data-i="${i}" aria-pressed="${i === day.active}">${x.done ? '✓ ' : ''}Durchgang ${i + 1}</button>`
+        )
+        .join('')}</div>`
     : '';
+  const sessionNote = multi && rec.done ? `<p class="muted small">Durchgang ${day.active + 1} ist erledigt.</p>` : '';
 
   const blockHtml = blocks
     .map((b) => {
@@ -591,29 +752,55 @@ function renderToday() {
         <div class="card stat"><b>${st.best}</b><span class="muted small">längste Streak</span></div>
       </div>
       <p class="muted small">${jokerLine}</p>
+      ${sessionChips}
       <div class="row" role="group" aria-label="Routine wählen">
         <button class="chip" data-act="mode" data-mode="full" aria-pressed="${mode === 'full'}">Normal</button>
-        <button class="chip" data-act="mode" data-mode="mini" aria-pressed="${mode === 'mini'}">Mini-Tag</button>
+        <button class="chip" data-act="mode" data-mode="mini" aria-pressed="${mode === 'mini'}">Mini</button>
       </div>
-      ${mode === 'mini' ? '<p class="muted small">Kurze Variante für schlechte Tage. Zählt genauso für die Streak.</p>' : ''}
+      ${mode === 'mini' ? '<p class="muted small">Kurze Variante für schlechte Tage. Zählt für die Streak als Mini-Tag.</p>' : ''}
+      ${sessionNote}
       ${doneCard}
       <div class="desktop-only">${monthCard(k.slice(0, 7), st, false).html}</div>
       ${updateReady ? '<button class="secondary" data-act="update">Neue Version bereit · jetzt laden</button>' : ''}
     </aside>
-    <div class="main-col">${blockHtml}</div>
+    <div class="main-col">
+      ${
+        rec.done
+          ? ''
+          : `<section class="card options program">
+        <div class="block-head"><h2>Ganzer Durchgang</h2><span class="badge">${fmtDuration(programSeconds(mode))}</span></div>
+        <p class="muted small">Aufwärmen, Kraft und Stretching am Stück mit Timer. Pause jederzeit.</p>
+        <button class="primary big" data-act="program">${multi ? `Durchgang ${day.active + 1} starten` : 'Durchgang starten'}</button>
+      </section>`
+      }
+      ${blockHtml}
+    </div>
   </div>`;
 }
 
 function renderTimer() {
   const ph = timer.phases[timer.idx];
-  const works = timer.phases.filter((p) => p.kind === 'work');
-  const workIdx = timer.phases.slice(0, timer.idx + 1).filter((p) => p.kind === 'work').length || 1;
-  const next = timer.phases.slice(timer.idx + 1).find((p) => p.kind === 'work');
+  const isWork = (p) => p.kind !== 'prep';
+  const works = timer.phases.filter(isWork);
+  const workIdx = timer.phases.slice(0, timer.idx + 1).filter(isWork).length + (ph.kind === 'prep' ? 1 : 0);
+  const next = timer.phases.slice(timer.idx + 1).find(isWork);
   const prepText = ph.side === 2 ? 'Seite wechseln' : 'Gleich: in Position gehen';
+  const blockNo = timer.blocks.indexOf(ph.block) + 1;
+  const where = timer.program ? `${esc(ph.block.title)} (Block ${blockNo} von ${timer.blocks.length})` : esc(ph.block.title);
+  const sub =
+    ph.kind === 'reps'
+      ? `Wiederholung von ${ph.reps}`
+      : ph.kind === 'manual'
+        ? 'Wiederholungen in deinem Tempo'
+        : '';
+  const nextText = next
+    ? `Danach: ${next.block !== ph.block ? esc(next.block.title) + ' · ' : ''}${esc(next.item.name)}${next.label ? ' · ' + esc(next.label) : ''}`
+    : 'Danach: fertig';
+  const manual = ph.kind === 'manual';
   return `<div class="screen timer-screen">
     <div class="timer-top">
-      <p class="muted small">${esc(timer.block.title)} · ${Math.min(workIdx, works.length)} von ${works.length}</p>
-      ${timer.block.hint ? `<p class="hint">${esc(timer.block.hint)}</p>` : ''}
+      <p class="muted small">${where} · Schritt ${Math.min(workIdx, works.length)} von ${works.length}</p>
+      ${ph.block.hint ? `<p class="hint">${esc(ph.block.hint)}</p>` : ''}
     </div>
     <div class="timer-now">
       <div class="name">${esc(ph.item.name)}</div>
@@ -622,16 +809,21 @@ function renderTimer() {
     </div>
     <div class="timer-clock">
       <div class="clock ${ph.kind === 'prep' ? 'prep' : ''}" id="clock" role="timer" aria-live="off">0</div>
+      ${sub ? `<p class="clock-sub">${sub}</p>` : ''}
       <div class="progress"><i id="bar"></i></div>
-      <p class="muted small">${next ? `Danach: ${esc(next.item.name)}${next.label ? ' · ' + esc(next.label) : ''}` : 'Danach: fertig'}</p>
+      <p class="muted small">${nextText}</p>
     </div>
     <div class="options timer-controls">
-      <button class="primary big" data-act="pause">${timer.paused ? 'Weiter' : 'Pause'}</button>
+      ${
+        manual
+          ? '<button class="primary big" data-act="skip">Fertig · weiter</button>'
+          : `<button class="primary big" data-act="pause">${timer.paused ? 'Weiter' : 'Pause'}</button>`
+      }
       <div class="row">
-        <button class="secondary" data-act="skip">Überspringen</button>
+        ${manual ? '' : '<button class="secondary" data-act="skip">Überspringen</button>'}
         <button class="quiet" data-act="stop">Beenden</button>
       </div>
-      <p class="muted small desktop-only kbd-hint"><kbd>Leertaste</kbd> Pause · <kbd>→</kbd> Überspringen · <kbd>Esc</kbd> Beenden</p>
+      <p class="muted small desktop-only kbd-hint"><kbd>Leertaste</kbd> ${manual ? 'Fertig' : 'Pause'} · <kbd>→</kbd> Überspringen · <kbd>Esc</kbd> Beenden</p>
     </div>
   </div>`;
 }
@@ -647,10 +839,12 @@ function monthCard(month, st, withNav) {
   let mini = 0;
   for (let d = 1; d <= daysInMonth; d++) {
     const k = `${month}-${pad(d)}`;
-    const s = st.status[k] || '';
+    const dd = state.days[k];
+    const s = st.status[k] || (dd && dd.partial ? 'partial' : '');
     if (s === 'full') full++;
     if (s === 'mini') mini++;
-    const label = s === 'full' ? 'erledigt' : s === 'mini' ? 'Mini-Tag' : s === 'frozen' ? 'Joker' : 'kein Eintrag';
+    const part = dd && dd.partial ? ` (${sessionsDone(dd)} von ${dd.required})` : '';
+    const label = (s === 'full' ? 'erledigt' : s === 'mini' ? 'Mini-Tag' : s === 'frozen' ? 'Joker' : s === 'partial' ? 'teilweise' : 'kein Eintrag') + part;
     cells += `<div class="d ${s} ${k === today ? 'today' : ''} ${k > today ? 'future' : ''}" title="${label}" aria-label="${d}. ${label}">${d}</div>`;
   }
   const prev = utcToKey(new Date(Date.UTC(y, m - 2, 1))).slice(0, 7);
@@ -670,6 +864,7 @@ function monthCard(month, st, withNav) {
         <span><i class="full"></i>Tag erledigt</span>
         <span><i class="mini"></i>Mini-Tag</span>
         <span><i class="frozen"></i>Joker</span>
+        ${state.settings.partialCounts ? '' : '<span><i class="partial"></i>teilweise</span>'}
       </div>
     </section>`;
   return { html, full, mini };
@@ -749,6 +944,28 @@ function renderSettings() {
         <input type="number" id="prep" min="0" max="30" inputmode="numeric" value="${s.prepSeconds}" data-edit="prep" />
         <p class="muted small">Zeit zum Umstellen und Seitenwechseln. 0 schaltet den Vorlauf ab.</p>
       </div>
+      <div class="field">
+        <span>Kraftübungen im Gesamtprogramm</span>
+        <div class="row" role="group" aria-label="Takt der Kraftübungen">
+          <button class="chip" data-act="pacing" data-pacing="tempo" aria-pressed="${s.strengthPacing === 'tempo'}">Fester Takt</button>
+          <button class="chip" data-act="pacing" data-pacing="manual" aria-pressed="${s.strengthPacing === 'manual'}">Eigenes Tempo</button>
+        </div>
+      </div>
+      ${
+        s.strengthPacing === 'tempo'
+          ? `<div class="field">
+        <label for="rep">Sekunden pro Wiederholung</label>
+        <input type="number" id="rep" min="2" max="10" inputmode="numeric" value="${s.repSeconds}" data-edit="rep" />
+        <p class="muted small">Ruhiger Takt mit leisem Ton pro Wiederholung. Weiteratmen, nicht pressen.</p>
+      </div>`
+          : '<p class="muted small">Die App zeigt die Übung und wartet, bis du „Fertig“ tippst.</p>'
+      }
+      <div class="field">
+        <label for="sessions">Durchgänge pro Tag</label>
+        <input type="number" id="sessions" min="1" max="3" inputmode="numeric" value="${s.sessionsPerDay}" data-edit="sessions" />
+      </div>
+      <label class="toggle">Weniger Durchgänge zählen als Mini-Tag <input type="checkbox" data-edit="partialCounts" ${s.partialCounts ? 'checked' : ''} /></label>
+      <p class="muted small">Wenn an einem Tag nicht alle Durchgänge klappen, hält das die Streak trotzdem.</p>
       <label class="toggle">Ton <input type="checkbox" data-edit="sound" ${s.sound ? 'checked' : ''} /></label>
       <label class="toggle">Vibration <input type="checkbox" data-edit="vibrate" ${s.vibrate ? 'checked' : ''} /></label>
       <label class="toggle">Sprachansage <input type="checkbox" data-edit="voice" ${s.voice ? 'checked' : ''} /></label>
@@ -805,36 +1022,49 @@ app.addEventListener('click', (e) => {
   const k = todayKey();
 
   switch (act) {
+    case 'pacing':
+      state.settings.strengthPacing = ds.pacing === 'manual' ? 'manual' : 'tempo';
+      save();
+      break;
+    case 'program':
+      startTimer(activeSession(dayRecord(k)).mode, null);
+      return;
+    case 'session': {
+      const day = dayRecord(k);
+      day.active = clampInt(ds.i, 0, day.sessions.length - 1);
+      save();
+      break;
+    }
     case 'mode': {
-      const rec = dayRecord(k);
-      rec.mode = ds.mode;
+      const day = dayRecord(k);
+      activeSession(day).mode = ds.mode;
       save();
       break;
     }
     case 'check': {
-      const rec = dayRecord(k);
+      const day = dayRecord(k);
+      const rec = activeSession(day);
       const p = modeProgress(rec, rec.mode);
       const key = `${ds.block}:${ds.i}`;
       p.checks[key] = !p.checks[key];
       if (p.checks[key]) vibrate(30);
       const before = rec.done;
       updateDone(rec);
-      save();
-      if (!before && rec.done) celebrate();
-      break;
+      afterProgress(day, before, rec);
+      return;
     }
     case 'start':
-      startTimer(dayRecord(k).mode, ds.block);
+      startTimer(activeSession(dayRecord(k)).mode, ds.block);
       return;
     case 'mark-block':
     case 'undo-block': {
-      const rec = dayRecord(k);
+      const day = dayRecord(k);
+      const rec = activeSession(day);
       const before = rec.done;
       modeProgress(rec, rec.mode).blocks[ds.block] = act === 'mark-block';
       updateDone(rec);
-      save();
-      if (!before && rec.done) celebrate();
-      break;
+      afterProgress(day, before, rec);
+      return;
     }
     case 'pause':
       togglePause();
@@ -939,6 +1169,21 @@ app.addEventListener('change', (e) => {
       s.prepSeconds = clampInt(el.value, 0, 30);
       el.value = s.prepSeconds;
       break;
+    case 'rep':
+      s.repSeconds = clampInt(el.value, 2, 10);
+      el.value = s.repSeconds;
+      break;
+    case 'sessions': {
+      s.sessionsPerDay = clampInt(el.value, 1, 3);
+      el.value = s.sessionsPerDay;
+      const day = dayRecord();
+      updateDay(day);
+      break;
+    }
+    case 'partialCounts':
+      s.partialCounts = el.checked;
+      for (const day of Object.values(state.days)) updateDay(day);
+      break;
     case 'sound':
     case 'vibrate':
     case 'voice':
@@ -973,12 +1218,27 @@ app.addEventListener('change', (e) => {
   if (rerender) keepOpenDetails(render);
 });
 
-function celebrate() {
+/** Speichert, aktualisiert den Tag und meldet einen fertigen Durchgang ruhig. */
+function afterProgress(day, before, rec) {
+  updateDay(day);
+  if (!before && rec.done) {
+    advanceSession(day);
+    save();
+    keepOpenDetails(render);
+    const n = sessionsDone(day);
+    celebrate(n >= day.required ? 'Tag erledigt.' : `Durchgang ${n} von ${day.required} erledigt.`);
+  } else {
+    save();
+    keepOpenDetails(render);
+  }
+}
+
+function celebrate(msg = 'Tag erledigt.') {
   // Ruhige Bestätigung, kein Feuerwerk.
   beep(784, 0.2);
   beep(1047, 0.35, 0.22);
   vibrate([80, 60, 160]);
-  toast('Tag erledigt.');
+  toast(msg);
 }
 
 /* Tastatur am Desktop: Leertaste Pause, Pfeil rechts überspringen, Esc beenden. */
