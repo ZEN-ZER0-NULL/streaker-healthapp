@@ -670,16 +670,71 @@ kbd {
   text-align: center;
   gap: var(--s5);
 }
-.home-streak b {
-  display: block;
-  font-size: clamp(6rem, 30vw, 12rem);
+.week-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: clamp(6px, 2vw, 14px);
+  width: 100%;
+  max-width: 30rem;
+}
+.week-grid .wd {
+  font-size: var(--fs-s);
+  color: var(--muted);
+}
+.week-grid .sq {
+  aspect-ratio: 1;
+  border-radius: 24%;
+  background: var(--surface);
+  border: 2px solid var(--line);
+}
+.week-grid .sq.full {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.week-grid .sq.mini {
+  border: 3px solid var(--accent);
+  background: transparent;
+}
+.week-grid .sq.frozen {
+  border: 3px dashed var(--line-strong);
+  background: transparent;
+}
+.week-grid .sq.partial {
+  background: linear-gradient(to top, rgba(203, 166, 247, 0.5) 50%, var(--surface) 50%);
+  border-color: var(--line-strong);
+}
+.week-grid .sq.today {
+  outline: 2px solid var(--text);
+  outline-offset: 3px;
+}
+.week-grid .sq.today.full {
+  box-shadow: 0 0 24px rgba(203, 166, 247, 0.55);
+}
+.week-grid .sq.future {
+  opacity: 0.4;
+}
+.streak-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--s4);
+  width: 100%;
+  max-width: 30rem;
+  padding: var(--s3) var(--s5);
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+.streak-bar b {
+  font-size: clamp(2.5rem, 10vw, 3.5rem);
   font-weight: 600;
-  line-height: 1;
-  letter-spacing: -0.03em;
+  line-height: 1.1;
   font-variant-numeric: tabular-nums;
 }
-.home-streak span {
-  font-size: var(--fs-xl);
+.streak-bar span {
+  color: var(--muted);
+  font-size: clamp(0.9rem, 3.8vw, var(--fs-l));
+  text-align: left;
+  white-space: nowrap;
 }
 .home-today {
   font-size: var(--fs-xl);

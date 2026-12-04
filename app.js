@@ -3,7 +3,7 @@
 'use strict';
 
 const STORE_KEY = 'streaker.v1';
-const APP_VERSION = '1.4.0';
+const APP_VERSION = '1.4.1';
 
 /* ---------- Standard-Routine (Texte exakt nach Vorgabe) ---------- */
 
@@ -695,10 +695,21 @@ function renderToday() {
          mode === 'mini' ? 'Mini-Durchgang aktiv · zurück zu normal' : 'Schlechter Tag? Mini-Durchgang'
        }</button>`;
 
+  // Wie im Banner: die letzten zwei Wochen als Raster, darunter die Streak als Leiste.
+  const monday = weekOf(k);
+  let cells = WEEKDAYS.map((w) => `<span class="wd">${w}</span>`).join('');
+  for (let i = -7; i < 7; i++) {
+    const dk = addDays(monday, i);
+    const dd = state.days[dk];
+    const cls = st.status[dk] || (dd && dd.partial ? 'partial' : '');
+    const label = cls === 'full' ? 'erledigt' : cls === 'mini' ? 'Mini-Tag' : cls === 'frozen' ? 'Joker' : cls === 'partial' ? 'teilweise' : '';
+    cells += `<span class="sq ${cls} ${dk === k ? 'today' : ''} ${dk > k ? 'future' : ''}" title="${label}"></span>`;
+  }
   return `<div class="screen home">
-    <div class="home-streak">
+    <div class="week-grid" aria-hidden="true">${cells}</div>
+    <div class="streak-bar">
       <b>${st.current}</b>
-      <span class="muted">${st.current === 1 ? 'Tag Streak' : 'Tage Streak'}</span>
+      <span>${st.current === 1 ? 'Tag' : 'Tage'} in Folge · ohne Druck</span>
     </div>
     <p class="home-today">Heute <b>${Math.min(n, day.required)}/${day.required}</b></p>
     ${action}
