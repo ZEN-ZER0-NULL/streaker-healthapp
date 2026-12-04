@@ -34,7 +34,7 @@ Eine kleine Web-App (PWA) für eine bewusst leichte tägliche Routine: Aufwärme
 | | |
 | --- | --- |
 | **Tägliche Routine** | Drei Blöcke: Aufwärmen (Timer), Kraft (Abhaken), Stretching (Timer). Ein Durchgang ist fertig, wenn alle drei erledigt sind. |
-| **2 Durchgänge pro Tag** | Standard sind zwei Durchgänge, frei über den Tag verteilt (einstellbar 1–3). Mit allen Durchgängen ist der Tag voll erledigt. Klappt nur einer, zählt der Tag als Mini-Tag und hält die Streak (abschaltbar). |
+| **2 Durchgänge pro Tag** | Standard sind zwei Durchgänge, frei über den Tag verteilt (einstellbar 1–3). Mit allen Durchgängen ist der Tag voll erledigt. Klappt nur einer, wird der Tag im Kalender halb markiert, zählt aber nicht für die Streak. Eine Lücke kann der Wochen-Joker füllen. In den Einstellungen lässt sich umstellen, dass ein Durchgang als Mini-Tag zählt. |
 | **Mini** | Kurze Variante für schlechte Tage, pro Durchgang wählbar. Ist ein Durchgang mini, zählt der Tag als Mini-Tag und wird im Kalender nur umrandet statt gefüllt. |
 | **Timer** | Große Ziffern, aus 2 m lesbar. Automatischer Wechsel zwischen den Übungen, kurzer Ton zwischen den Teilen, Ansage beim Seitenwechsel. Am Ende Ton und Vibration. Der Bildschirm bleibt an, solange der Timer läuft (Screen Wake Lock). |
 | **Streak-Joker** | 1 Joker pro Woche (Mo–So). Er überbrückt automatisch einen einzelnen verpassten Tag. Joker-Tage halten die Streak, zählen aber nicht als Trainingstag. |

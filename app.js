@@ -84,7 +84,7 @@ const DEFAULT_SETTINGS = {
   voice: true,
   prepSeconds: 5,
   sessionsPerDay: 2,
-  partialCounts: true, // Weniger Durchgänge als nötig zählen als Mini-Tag
+  partialCounts: false, // true: weniger Durchgänge als nötig zählen als Mini-Tag
   routines: DEFAULT_ROUTINES,
 };
 
