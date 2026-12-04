@@ -3,7 +3,7 @@
 'use strict';
 
 const STORE_KEY = 'streaker.v1';
-const APP_VERSION = '1.3.0';
+const APP_VERSION = '1.4.0';
 
 /* ---------- Standard-Routine (Texte exakt nach Vorgabe) ---------- */
 
@@ -451,7 +451,11 @@ function buildPhases(blocks) {
 
 function startTimer(mode, blockId) {
   const all = state.settings.routines[mode];
-  const blocks = (blockId ? all.filter((b) => b.id === blockId) : all).filter((b) => b.items.length);
+  const rec = activeSession(dayRecord());
+  // Nach einem Abbruch geht es mit dem ersten offenen Block weiter.
+  const blocks = (blockId ? all.filter((b) => b.id === blockId) : all.filter((b) => !blockDone(rec, mode, b))).filter(
+    (b) => b.items.length
+  );
   if (!blocks.length) return;
   ensureAudio();
   const phases = buildPhases(blocks);
@@ -647,11 +651,6 @@ function render() {
   if (timer) paintTimer();
 }
 
-function itemAmount(block, item) {
-  if (block.type === 'timer') return item.sides ? `je Seite ${item.value} s` : fmtDuration(item.value);
-  return item.sides ? `je Seite ${item.value} Wdh.` : `${item.value} Wdh.`;
-}
-
 function fmtDuration(sec) {
   if (sec < 60) return `${sec} s`;
   const m = Math.floor(sec / 60);
@@ -660,10 +659,11 @@ function fmtDuration(sec) {
 }
 
 /** Ungefähre Gesamtdauer eines Durchgangs inkl. Vorlauf (bei eigenem Tempo ohne Kraft). */
-function programSeconds(mode) {
+function programSeconds(mode, rec) {
   const st = state.settings;
   let sec = 0;
   for (const b of st.routines[mode]) {
+    if (rec && blockDone(rec, mode, b)) continue;
     for (const it of b.items) {
       const n = it.sides ? 2 : 1;
       const per = b.type === 'timer' ? it.value : st.strengthPacing === 'tempo' ? it.value * st.repSeconds : 0;
@@ -683,98 +683,26 @@ function renderToday() {
   const rec = activeSession(day);
   const mode = rec.mode;
   const n = sessionsDone(day);
-  const multi = day.required > 1;
+  const allDone = n >= day.required;
   const st = computeStreaks();
-  const blocks = state.settings.routines[mode];
-  let jokerLine = st.jokerUsedThisWeek ? 'Joker diese Woche: eingesetzt' : 'Joker diese Woche: verfügbar';
-  if (st.pendingFreeze) jokerLine = 'Der Wochen-Joker überbrückt gestern.';
+  const started = state.settings.routines[mode].some((b) => blockDone(rec, mode, b));
 
-  let doneCard = '';
-  if (n >= day.required) {
-    doneCard = `<div class="card hint"><b>Erledigt.</b> ${day.done === 'mini' ? 'Mini-Tag, zählt für die Streak.' : 'Der Tag zählt für die Streak.'}</div>`;
-  } else if (n > 0) {
-    doneCard = `<div class="card hint"><b>Durchgang ${n} von ${day.required} erledigt.</b> ${
-      state.settings.partialCounts ? 'Zählt schon als Mini-Tag.' : ''
-    }</div>`;
-  }
-  const sessionChips = multi
-    ? `<div class="row" role="group" aria-label="Durchgang wählen">${day.sessions
-        .slice(0, day.required)
-        .map(
-          (x, i) =>
-            `<button class="chip" data-act="session" data-i="${i}" aria-pressed="${i === day.active}">${x.done ? '✓ ' : ''}Durchgang ${i + 1}</button>`
-        )
-        .join('')}</div>`
-    : '';
-  const sessionNote = multi && rec.done ? `<p class="muted small">Durchgang ${day.active + 1} ist erledigt.</p>` : '';
+  // Startseite: Streak, Stand von heute, ein Knopf. Alles andere liegt in Kalender/Einstellungen.
+  const action = allDone
+    ? `<p class="home-done">Für heute erledigt.</p>`
+    : `<button class="primary home-start" data-act="program">${started ? 'Weitermachen' : 'Start'}</button>
+       <button class="quiet home-mini" data-act="mode" data-mode="${mode === 'mini' ? 'full' : 'mini'}">${
+         mode === 'mini' ? 'Mini-Durchgang aktiv · zurück zu normal' : 'Schlechter Tag? Mini-Durchgang'
+       }</button>`;
 
-  const blockHtml = blocks
-    .map((b) => {
-      const isDoneB = blockDone(rec, mode, b);
-      const head = `<div class="block-head"><h2>${esc(b.title)}</h2><span class="badge ${isDoneB ? 'ok' : ''}">${
-        isDoneB ? '✓ erledigt' : b.type === 'timer' ? fmtDuration(blockTotal(b)) : plural(b.items.length, 'Übung', 'Übungen')
-      }</span></div>`;
-      const hint = b.hint ? `<p class="hint">${esc(b.hint)}</p>` : '';
-      if (b.type === 'check') {
-        const p = (rec.progress[mode] && rec.progress[mode].checks) || {};
-        const list = b.items
-          .map((it, i) => {
-            const on = !!p[`${b.id}:${i}`];
-            return `<button class="check" role="checkbox" aria-checked="${on}" data-act="check" data-block="${b.id}" data-i="${i}">
-              <span class="box" aria-hidden="true">${on ? '✓' : ''}</span>
-              <span><span class="name">${esc(it.name)} · ${esc(itemAmount(b, it))}</span>${it.text ? `<small>${esc(it.text)}</small>` : ''}</span>
-            </button>`;
-          })
-          .join('');
-        return `<section class="card options">${head}${hint}${list}</section>`;
-      }
-      const list = b.items
-        .map((it) => `<li><b>${esc(it.name)}</b> · ${esc(itemAmount(b, it))}${it.text ? `<br><span class="muted small">${esc(it.text)}</span>` : ''}</li>`)
-        .join('');
-      return `<section class="card options">${head}${hint}<ul class="small">${list}</ul>
-        ${
-          isDoneB
-            ? `<button class="quiet" data-act="undo-block" data-block="${b.id}">Als offen markieren</button>`
-            : `<button class="primary big" data-act="start" data-block="${b.id}">Timer starten</button>
-               <button class="quiet" data-act="mark-block" data-block="${b.id}">Ohne Timer abhaken</button>`
-        }</section>`;
-    })
-    .join('');
-
-  return `<div class="screen layout-split">
-    <aside class="side-col">
-      <header>
-        <h1>Heute</h1>
-        <p class="muted">${esc(longDate(k))}</p>
-      </header>
-      <div class="stats">
-        <div class="card stat"><b>${st.current}</b><span class="muted small">aktuelle Streak</span></div>
-        <div class="card stat"><b>${st.best}</b><span class="muted small">längste Streak</span></div>
-      </div>
-      <p class="muted small">${jokerLine}</p>
-      ${sessionChips}
-      <div class="row" role="group" aria-label="Routine wählen">
-        <button class="chip" data-act="mode" data-mode="full" aria-pressed="${mode === 'full'}">Normal</button>
-        <button class="chip" data-act="mode" data-mode="mini" aria-pressed="${mode === 'mini'}">Mini</button>
-      </div>
-      ${mode === 'mini' ? '<p class="muted small">Kurze Variante für schlechte Tage. Zählt für die Streak als Mini-Tag.</p>' : ''}
-      ${sessionNote}
-      ${doneCard}
-      <div class="desktop-only">${monthCard(k.slice(0, 7), st, false).html}</div>
-      ${updateReady ? '<button class="secondary" data-act="update">Neue Version bereit · jetzt laden</button>' : ''}
-    </aside>
-    <div class="main-col">
-      ${
-        rec.done
-          ? ''
-          : `<section class="card options program">
-        <div class="block-head"><h2>Ganzer Durchgang</h2><span class="badge">${fmtDuration(programSeconds(mode))}</span></div>
-        <p class="muted small">Aufwärmen, Kraft und Stretching am Stück mit Timer. Pause jederzeit.</p>
-        <button class="primary big" data-act="program">${multi ? `Durchgang ${day.active + 1} starten` : 'Durchgang starten'}</button>
-      </section>`
-      }
-      ${blockHtml}
+  return `<div class="screen home">
+    <div class="home-streak">
+      <b>${st.current}</b>
+      <span class="muted">${st.current === 1 ? 'Tag Streak' : 'Tage Streak'}</span>
     </div>
+    <p class="home-today">Heute <b>${Math.min(n, day.required)}/${day.required}</b></p>
+    ${action}
+    ${updateReady ? '<button class="quiet" data-act="update">Neue Version bereit · jetzt laden</button>' : ''}
   </div>`;
 }
 
@@ -785,8 +713,8 @@ function renderTimer() {
   const workIdx = timer.phases.slice(0, timer.idx + 1).filter(isWork).length + (ph.kind === 'prep' ? 1 : 0);
   const next = timer.phases.slice(timer.idx + 1).find(isWork);
   const prepText = ph.side === 2 ? 'Seite wechseln' : 'Gleich: in Position gehen';
-  const blockNo = timer.blocks.indexOf(ph.block) + 1;
-  const where = timer.program ? `${esc(ph.block.title)} (Block ${blockNo} von ${timer.blocks.length})` : esc(ph.block.title);
+  const all = state.settings.routines[timer.mode];
+  const where = `${esc(ph.block.title)} (Block ${all.indexOf(ph.block) + 1} von ${all.length})`;
   const sub =
     ph.kind === 'reps'
       ? `Wiederholung von ${ph.reps}`
@@ -887,6 +815,7 @@ function renderCalendar() {
       <div class="card stat desktop-only"><b>${st.total}</b><span class="muted small">Tage insgesamt</span></div>
       <div class="card stat desktop-only"><b>${cur.full + cur.mini}</b><span class="muted small">Tage im ${MONTHS[m - 1]}</span></div>
     </div>
+    <p class="muted small">${st.jokerUsedThisWeek ? 'Joker diese Woche: eingesetzt' : 'Joker diese Woche: verfügbar'}</p>
     <div class="months">${extra}<div>${cur.html}</div></div>
     <p class="muted small">Im ${MONTHS[m - 1]}: ${plural(cur.full, 'normaler Tag', 'normale Tage')}, ${plural(cur.mini, 'Mini-Tag', 'Mini-Tage')}. Insgesamt ${plural(st.total, 'Tag', 'Tage')}.</p>
   </div>`;
@@ -945,7 +874,7 @@ function renderSettings() {
         <p class="muted small">Zeit zum Umstellen und Seitenwechseln. 0 schaltet den Vorlauf ab.</p>
       </div>
       <div class="field">
-        <span>Kraftübungen im Gesamtprogramm</span>
+        <span>Takt der Kraftübungen</span>
         <div class="row" role="group" aria-label="Takt der Kraftübungen">
           <button class="chip" data-act="pacing" data-pacing="tempo" aria-pressed="${s.strengthPacing === 'tempo'}">Fester Takt</button>
           <button class="chip" data-act="pacing" data-pacing="manual" aria-pressed="${s.strengthPacing === 'manual'}">Eigenes Tempo</button>
@@ -1029,42 +958,11 @@ app.addEventListener('click', (e) => {
     case 'program':
       startTimer(activeSession(dayRecord(k)).mode, null);
       return;
-    case 'session': {
-      const day = dayRecord(k);
-      day.active = clampInt(ds.i, 0, day.sessions.length - 1);
-      save();
-      break;
-    }
     case 'mode': {
       const day = dayRecord(k);
       activeSession(day).mode = ds.mode;
       save();
       break;
-    }
-    case 'check': {
-      const day = dayRecord(k);
-      const rec = activeSession(day);
-      const p = modeProgress(rec, rec.mode);
-      const key = `${ds.block}:${ds.i}`;
-      p.checks[key] = !p.checks[key];
-      if (p.checks[key]) vibrate(30);
-      const before = rec.done;
-      updateDone(rec);
-      afterProgress(day, before, rec);
-      return;
-    }
-    case 'start':
-      startTimer(activeSession(dayRecord(k)).mode, ds.block);
-      return;
-    case 'mark-block':
-    case 'undo-block': {
-      const day = dayRecord(k);
-      const rec = activeSession(day);
-      const before = rec.done;
-      modeProgress(rec, rec.mode).blocks[ds.block] = act === 'mark-block';
-      updateDone(rec);
-      afterProgress(day, before, rec);
-      return;
     }
     case 'pause':
       togglePause();
