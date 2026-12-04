@@ -15,7 +15,8 @@ Eine kleine Web-App (PWA) für eine bewusst leichte tägliche Routine: Aufwärme
 | **Mini-Tag** | Kurze Variante für schlechte Tage. Zählt für die Streak und wird im Kalender nur umrandet statt gefüllt. |
 | **Timer** | Große Ziffern, aus 2 m lesbar. Automatischer Wechsel zwischen den Übungen, kurzer Ton zwischen den Teilen, Ansage beim Seitenwechsel. Am Ende Ton und Vibration. Der Bildschirm bleibt an, solange der Timer läuft (Screen Wake Lock). |
 | **Streak-Joker** | 1 Joker pro Woche (Mo–So). Er überbrückt automatisch einen einzelnen verpassten Tag. Joker-Tage halten die Streak, zählen aber nicht als Trainingstag. |
-| **Kalender** | Monatsansicht mit aktueller und längster Streak. |
+| **Kalender** | Monatsansicht mit aktueller und längster Streak. Am Desktop drei Monate nebeneinander. |
+| **Desktop und Handy** | Für große Bildschirme optimiert: links Streak und Kalender, rechts die Routine, Timer im Vollbild mit Tastatur (Leertaste Pause, → Überspringen, Esc Beenden). Am Handy einspaltig mit großen Buttons. |
 | **Einstellungen** | Übungen, Anleitungen, Dauer, Wiederholungen und Hinweise anpassen. Tagesgrenze einstellbar (Standard 04:00, für Nachteulen). |
 | **Export/Import** | Alle Daten als JSON sichern und wieder einlesen. |
 

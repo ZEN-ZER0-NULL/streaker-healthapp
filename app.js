@@ -3,7 +3,7 @@
 'use strict';
 
 const STORE_KEY = 'streaker.v1';
-const APP_VERSION = '1.0.0';
+const APP_VERSION = '1.1.0';
 
 /* ---------- Standard-Routine (Texte exakt nach Vorgabe) ---------- */
 
@@ -580,24 +580,27 @@ function renderToday() {
     })
     .join('');
 
-  return `<div class="screen">
-    <header>
-      <h1>Heute</h1>
-      <p class="muted">${esc(longDate(k))}</p>
-    </header>
-    <div class="stats">
-      <div class="card stat"><b>${st.current}</b><span class="muted small">aktuelle Streak</span></div>
-      <div class="card stat"><b>${st.best}</b><span class="muted small">längste Streak</span></div>
-    </div>
-    <p class="muted small">${jokerLine}</p>
-    <div class="row" role="group" aria-label="Routine wählen">
-      <button class="chip" data-act="mode" data-mode="full" aria-pressed="${mode === 'full'}">Normal</button>
-      <button class="chip" data-act="mode" data-mode="mini" aria-pressed="${mode === 'mini'}">Mini-Tag</button>
-    </div>
-    ${mode === 'mini' ? '<p class="muted small">Kurze Variante für schlechte Tage. Zählt genauso für die Streak.</p>' : ''}
-    ${doneCard}
-    ${blockHtml}
-    ${updateReady ? '<button class="secondary" data-act="update">Neue Version bereit · jetzt laden</button>' : ''}
+  return `<div class="screen layout-split">
+    <aside class="side-col">
+      <header>
+        <h1>Heute</h1>
+        <p class="muted">${esc(longDate(k))}</p>
+      </header>
+      <div class="stats">
+        <div class="card stat"><b>${st.current}</b><span class="muted small">aktuelle Streak</span></div>
+        <div class="card stat"><b>${st.best}</b><span class="muted small">längste Streak</span></div>
+      </div>
+      <p class="muted small">${jokerLine}</p>
+      <div class="row" role="group" aria-label="Routine wählen">
+        <button class="chip" data-act="mode" data-mode="full" aria-pressed="${mode === 'full'}">Normal</button>
+        <button class="chip" data-act="mode" data-mode="mini" aria-pressed="${mode === 'mini'}">Mini-Tag</button>
+      </div>
+      ${mode === 'mini' ? '<p class="muted small">Kurze Variante für schlechte Tage. Zählt genauso für die Streak.</p>' : ''}
+      ${doneCard}
+      <div class="desktop-only">${monthCard(k.slice(0, 7), st, false).html}</div>
+      ${updateReady ? '<button class="secondary" data-act="update">Neue Version bereit · jetzt laden</button>' : ''}
+    </aside>
+    <div class="main-col">${blockHtml}</div>
   </div>`;
 }
 
@@ -608,7 +611,7 @@ function renderTimer() {
   const next = timer.phases.slice(timer.idx + 1).find((p) => p.kind === 'work');
   const prepText = ph.side === 2 ? 'Seite wechseln' : 'Gleich: in Position gehen';
   return `<div class="screen timer-screen">
-    <div>
+    <div class="timer-top">
       <p class="muted small">${esc(timer.block.title)} · ${Math.min(workIdx, works.length)} von ${works.length}</p>
       ${timer.block.hint ? `<p class="hint">${esc(timer.block.hint)}</p>` : ''}
     </div>
@@ -617,35 +620,33 @@ function renderTimer() {
       <div class="side">${ph.kind === 'prep' ? esc(prepText) : esc(ph.label)}</div>
       ${ph.item.text ? `<p class="muted">${esc(ph.item.text)}</p>` : ''}
     </div>
-    <div>
+    <div class="timer-clock">
       <div class="clock ${ph.kind === 'prep' ? 'prep' : ''}" id="clock" role="timer" aria-live="off">0</div>
       <div class="progress"><i id="bar"></i></div>
       <p class="muted small">${next ? `Danach: ${esc(next.item.name)}${next.label ? ' · ' + esc(next.label) : ''}` : 'Danach: fertig'}</p>
     </div>
-    <div class="options">
+    <div class="options timer-controls">
       <button class="primary big" data-act="pause">${timer.paused ? 'Weiter' : 'Pause'}</button>
       <div class="row">
         <button class="secondary" data-act="skip">Überspringen</button>
         <button class="quiet" data-act="stop">Beenden</button>
       </div>
+      <p class="muted small desktop-only kbd-hint"><kbd>Leertaste</kbd> Pause · <kbd>→</kbd> Überspringen · <kbd>Esc</kbd> Beenden</p>
     </div>
   </div>`;
 }
 
-function renderCalendar() {
+function monthCard(month, st, withNav) {
   const today = todayKey();
-  if (!calMonth) calMonth = today.slice(0, 7);
-  const [y, m] = calMonth.split('-').map(Number);
-  const st = computeStreaks();
-  const first = `${calMonth}-01`;
-  const lead = (keyToUTC(first).getUTCDay() + 6) % 7;
+  const [y, m] = month.split('-').map(Number);
+  const lead = (keyToUTC(`${month}-01`).getUTCDay() + 6) % 7;
   const daysInMonth = new Date(Date.UTC(y, m, 0)).getUTCDate();
   let cells = WEEKDAYS.map((w) => `<div class="wd">${w}</div>`).join('');
   for (let i = 0; i < lead; i++) cells += '<div></div>';
   let full = 0;
   let mini = 0;
   for (let d = 1; d <= daysInMonth; d++) {
-    const k = `${calMonth}-${pad(d)}`;
+    const k = `${month}-${pad(d)}`;
     const s = st.status[k] || '';
     if (s === 'full') full++;
     if (s === 'mini') mini++;
@@ -654,26 +655,45 @@ function renderCalendar() {
   }
   const prev = utcToKey(new Date(Date.UTC(y, m - 2, 1))).slice(0, 7);
   const next = utcToKey(new Date(Date.UTC(y, m, 1))).slice(0, 7);
-  return `<div class="screen">
-    <header><h1>Kalender</h1></header>
-    <div class="stats">
-      <div class="card stat"><b>${st.current}</b><span class="muted small">aktuelle Streak</span></div>
-      <div class="card stat"><b>${st.best}</b><span class="muted small">längste Streak</span></div>
-    </div>
-    <section class="card options">
-      <div class="block-head">
+  const title = `<h2>${MONTHS[m - 1]} ${y}</h2>`;
+  const head = withNav
+    ? `<div class="block-head">
         <button class="icon-btn" data-act="cal" data-month="${prev}" aria-label="Vormonat">‹</button>
-        <h2>${MONTHS[m - 1]} ${y}</h2>
+        ${title}
         <button class="icon-btn" data-act="cal" data-month="${next}" aria-label="Nächster Monat" ${next > today.slice(0, 7) ? 'disabled' : ''}>›</button>
-      </div>
+      </div>`
+    : `<div class="block-head">${title}</div>`;
+  const html = `<section class="card options">
+      ${head}
       <div class="cal">${cells}</div>
       <div class="legend">
         <span><i class="full"></i>Tag erledigt</span>
         <span><i class="mini"></i>Mini-Tag</span>
         <span><i class="frozen"></i>Joker</span>
       </div>
-    </section>
-    <p class="muted small">Diesen Monat: ${plural(full, 'normaler Tag', 'normale Tage')}, ${plural(mini, 'Mini-Tag', 'Mini-Tage')}. Insgesamt ${plural(st.total, 'Tag', 'Tage')}.</p>
+    </section>`;
+  return { html, full, mini };
+}
+
+function renderCalendar() {
+  const today = todayKey();
+  if (!calMonth) calMonth = today.slice(0, 7);
+  const st = computeStreaks();
+  const [y, m] = calMonth.split('-').map(Number);
+  const monthKey = (off) => utcToKey(new Date(Date.UTC(y, m - 1 + off, 1))).slice(0, 7);
+  const cur = monthCard(calMonth, st, true);
+  // Auf großen Bildschirmen zusätzlich die zwei Vormonate daneben.
+  const extra = [monthKey(-2), monthKey(-1)].map((mk) => `<div class="desktop-only">${monthCard(mk, st, false).html}</div>`).join('');
+  return `<div class="screen">
+    <header><h1>Kalender</h1></header>
+    <div class="stats stats-wide">
+      <div class="card stat"><b>${st.current}</b><span class="muted small">aktuelle Streak</span></div>
+      <div class="card stat"><b>${st.best}</b><span class="muted small">längste Streak</span></div>
+      <div class="card stat desktop-only"><b>${st.total}</b><span class="muted small">Tage insgesamt</span></div>
+      <div class="card stat desktop-only"><b>${cur.full + cur.mini}</b><span class="muted small">Tage im ${MONTHS[m - 1]}</span></div>
+    </div>
+    <div class="months">${extra}<div>${cur.html}</div></div>
+    <p class="muted small">Im ${MONTHS[m - 1]}: ${plural(cur.full, 'normaler Tag', 'normale Tage')}, ${plural(cur.mini, 'Mini-Tag', 'Mini-Tage')}. Insgesamt ${plural(st.total, 'Tag', 'Tage')}.</p>
   </div>`;
 }
 
@@ -717,6 +737,7 @@ function renderSettings() {
   const voiceOk = !!localGermanVoice();
   return `<div class="screen">
     <header><h1>Einstellungen</h1><p class="muted small">Änderungen werden sofort gespeichert.</p></header>
+    <div class="settings-grid">
     <section class="card options">
       <div class="field">
         <label for="boundary">Tagesgrenze</label>
@@ -739,12 +760,7 @@ function renderSettings() {
       <button class="secondary" data-act="test-sound">Ton und Vibration testen</button>
     </section>
 
-    <h2>Normale Routine</h2>
-    ${renderRoutineEditor('full')}
-    <h2>Mini-Routine</h2>
-    ${renderRoutineEditor('mini')}
-    <button class="quiet" data-act="reset-routine">${armed === 'reset-routine' ? 'Wirklich auf Standard zurücksetzen?' : 'Routinen auf Standard zurücksetzen'}</button>
-
+    <div class="options">
     <h2>Daten</h2>
     <section class="card options">
       <p class="muted small">Alles bleibt auf diesem Gerät. Für ein Backup oder einen Gerätewechsel exportieren.</p>
@@ -752,6 +768,14 @@ function renderSettings() {
       <button class="secondary" data-act="import">JSON importieren</button>
       <button class="primary danger" data-act="wipe">${armed === 'wipe' ? 'Wirklich alles löschen?' : 'Alle Daten löschen'}</button>
     </section>
+    </div>
+    </div>
+    <div class="routines">
+      <div class="options"><h2>Normale Routine</h2>${renderRoutineEditor('full')}</div>
+      <div class="options"><h2>Mini-Routine</h2>${renderRoutineEditor('mini')}</div>
+    </div>
+    <button class="quiet" data-act="reset-routine">${armed === 'reset-routine' ? 'Wirklich auf Standard zurücksetzen?' : 'Routinen auf Standard zurücksetzen'}</button>
+
     <p class="muted small">STREAKER ${APP_VERSION} · Open Source (MIT) · kein Tracking, keine Cookies, kein Server.</p>
   </div>`;
 }
@@ -956,6 +980,22 @@ function celebrate() {
   vibrate([80, 60, 160]);
   toast('Tag erledigt.');
 }
+
+/* Tastatur am Desktop: Leertaste Pause, Pfeil rechts überspringen, Esc beenden. */
+document.addEventListener('keydown', (e) => {
+  if (!timer || e.altKey || e.ctrlKey || e.metaKey) return;
+  if (e.key === ' ' || e.key === 'Spacebar') {
+    e.preventDefault();
+    togglePause();
+  } else if (e.key === 'ArrowRight') {
+    e.preventDefault();
+    skipPhase();
+  } else if (e.key === 'Escape') {
+    e.preventDefault();
+    stopTimer();
+    render();
+  }
+});
 
 /* ---------- Export / Import ---------- */
 

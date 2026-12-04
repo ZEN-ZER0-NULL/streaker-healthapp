@@ -561,3 +561,156 @@ details > summary {
   z-index: 10;
   max-width: calc(100% - 2 * var(--s5));
 }
+
+/* ---- Desktop: dafür optimiert, Handy bleibt einspaltig ---- */
+.desktop-only {
+  display: none;
+}
+kbd {
+  font: inherit;
+  font-size: 0.85em;
+  padding: 1px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface-2);
+  color: var(--text);
+}
+.side-col,
+.main-col,
+.months,
+.routines,
+.settings-grid {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+}
+.layout-split {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+}
+
+@media (min-width: 1000px) {
+  :root {
+    --maxw: 78rem;
+    --gap: 24px;
+  }
+  .desktop-only {
+    display: block;
+  }
+  .nav {
+    max-width: var(--maxw);
+    width: 100%;
+    margin: 0 auto;
+    justify-content: flex-start;
+    align-items: center;
+    padding: var(--s5) var(--s5) 0;
+  }
+  .brand {
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    color: var(--accent);
+    margin-right: auto;
+  }
+  main {
+    padding: var(--s5) var(--s5) var(--s5);
+  }
+  h1 {
+    font-size: 2.25rem;
+  }
+
+  /* Heute: links Überblick (bleibt stehen), rechts die Routine */
+  .layout-split {
+    display: grid;
+    grid-template-columns: minmax(20rem, 26rem) 1fr;
+    align-items: start;
+    gap: calc(var(--gap) * 1.5);
+  }
+  .side-col {
+    position: sticky;
+    top: var(--s5);
+  }
+  .main-col {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(22rem, 1fr));
+    align-items: start;
+  }
+  .main-col .card:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+
+  /* Kalender: drei Monate nebeneinander */
+  .stats-wide {
+    grid-template-columns: repeat(4, 1fr);
+  }
+  .months {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    align-items: start;
+  }
+  .cal .d {
+    font-size: var(--fs-m);
+  }
+
+  /* Einstellungen: Allgemein | Daten, darunter beide Routinen nebeneinander */
+  .settings-grid,
+  .routines {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    align-items: start;
+  }
+
+  /* Timer: aus 2 m lesbar, Uhr so groß wie der Bildschirm erlaubt */
+  .timer-screen {
+    display: grid;
+    grid-template-columns: minmax(18rem, 30rem) 1fr;
+    grid-template-rows: auto 1fr auto;
+    grid-template-areas:
+      'top clock'
+      'now clock'
+      'ctrl clock';
+    gap: var(--s5) calc(var(--gap) * 2);
+    min-height: calc(100dvh - 2 * var(--s5));
+    align-items: center;
+  }
+  .timer-top {
+    grid-area: top;
+    align-self: start;
+  }
+  .timer-now {
+    grid-area: now;
+    text-align: left;
+  }
+  .timer-now .name {
+    font-size: 3rem;
+  }
+  .timer-now .side {
+    font-size: 2rem;
+  }
+  .timer-now p {
+    font-size: var(--fs-l);
+  }
+  .timer-clock {
+    grid-area: clock;
+  }
+  .timer-clock .small {
+    font-size: var(--fs-l);
+    text-align: center;
+  }
+  .timer-controls {
+    grid-area: ctrl;
+    align-self: end;
+  }
+  .clock {
+    font-size: min(30vw, 62vh);
+  }
+  .progress {
+    height: 14px;
+  }
+}
+
+@media (min-width: 1600px) {
+  :root {
+    font-size: 112.5%; /* 18px Basis auf großen Bildschirmen */
+  }
+}
