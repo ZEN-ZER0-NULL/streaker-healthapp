@@ -683,60 +683,26 @@ function renderToday() {
   const rec = activeSession(day);
   const mode = rec.mode;
   const n = sessionsDone(day);
-  const multi = day.required > 1;
   const allDone = n >= day.required;
   const st = computeStreaks();
-  const blocks = state.settings.routines[mode];
-  let jokerLine = st.jokerUsedThisWeek ? 'Joker diese Woche: eingesetzt' : 'Joker diese Woche: verfügbar';
-  if (st.pendingFreeze) jokerLine = 'Der Wochen-Joker überbrückt gestern.';
+  const started = state.settings.routines[mode].some((b) => blockDone(rec, mode, b));
 
-  // Ein einziger Fokus: der nächste Durchgang. Keine Einzel-Blöcke, keine Ablenkung.
-  let focus;
-  if (allDone) {
-    focus = `<section class="card options focus">
-      <h2>Erledigt.</h2>
-      <p class="muted">${day.done === 'mini' ? 'Mini-Tag, zählt für die Streak.' : 'Der Tag zählt für die Streak.'}</p>
-    </section>`;
-  } else {
-    const started = blocks.some((b) => blockDone(rec, mode, b));
-    const overview = blocks
-      .map((b) => {
-        const d = blockDone(rec, mode, b);
-        const amount = b.type === 'timer' ? fmtDuration(blockTotal(b)) : plural(b.items.length, 'Übung', 'Übungen');
-        return `<li class="${d ? 'done' : ''}"><span>${d ? '✓ ' : ''}${esc(b.title)}</span><span class="muted">${amount}</span></li>`;
-      })
-      .join('');
-    focus = `<section class="card options focus">
-      <div class="block-head">
-        <h2>${multi ? `Durchgang ${day.active + 1} von ${day.required}` : 'Durchgang'}</h2>
-        <span class="badge">${fmtDuration(programSeconds(mode, rec))}</span>
-      </div>
-      <div class="row" role="group" aria-label="Routine wählen">
-        <button class="chip" data-act="mode" data-mode="full" aria-pressed="${mode === 'full'}">Normal</button>
-        <button class="chip" data-act="mode" data-mode="mini" aria-pressed="${mode === 'mini'}">Mini</button>
-      </div>
-      <ul class="overview">${overview}</ul>
-      <button class="primary big" data-act="program">${started ? 'Weitermachen' : 'Starten'}</button>
-    </section>`;
-  }
+  // Startseite: Streak, Stand von heute, ein Knopf. Alles andere liegt in Kalender/Einstellungen.
+  const action = allDone
+    ? `<p class="home-done">Für heute erledigt.</p>`
+    : `<button class="primary home-start" data-act="program">${started ? 'Weitermachen' : 'Start'}</button>
+       <button class="quiet home-mini" data-act="mode" data-mode="${mode === 'mini' ? 'full' : 'mini'}">${
+         mode === 'mini' ? 'Mini-Durchgang aktiv · zurück zu normal' : 'Schlechter Tag? Mini-Durchgang'
+       }</button>`;
 
-  return `<div class="screen layout-split">
-    <aside class="side-col">
-      <header>
-        <h1>Heute</h1>
-        <p class="muted">${esc(longDate(k))}</p>
-      </header>
-      <div class="stats">
-        <div class="card stat"><b>${st.current}</b><span class="muted small">aktuelle Streak</span></div>
-        <div class="card stat"><b>${st.best}</b><span class="muted small">längste Streak</span></div>
-      </div>
-      <p class="muted small">${jokerLine}</p>
-      <div class="desktop-only">${monthCard(k.slice(0, 7), st, false).html}</div>
-    </aside>
-    <div class="focus-col">
-      ${focus}
-      ${updateReady ? '<button class="quiet" data-act="update">Neue Version bereit · jetzt laden</button>' : ''}
+  return `<div class="screen home">
+    <div class="home-streak">
+      <b>${st.current}</b>
+      <span class="muted">${st.current === 1 ? 'Tag Streak' : 'Tage Streak'}</span>
     </div>
+    <p class="home-today">Heute <b>${Math.min(n, day.required)}/${day.required}</b></p>
+    ${action}
+    ${updateReady ? '<button class="quiet" data-act="update">Neue Version bereit · jetzt laden</button>' : ''}
   </div>`;
 }
 

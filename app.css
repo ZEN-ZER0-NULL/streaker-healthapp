@@ -536,8 +536,6 @@ kbd {
   background: var(--surface-2);
   color: var(--text);
 }
-.side-col,
-.focus-col,
 .months,
 .routines,
 .settings-grid {
@@ -545,12 +543,6 @@ kbd {
   flex-direction: column;
   gap: var(--gap);
 }
-.layout-split {
-  display: flex;
-  flex-direction: column;
-  gap: var(--gap);
-}
-
 @media (min-width: 1000px) {
   :root {
     --maxw: 78rem;
@@ -580,23 +572,10 @@ kbd {
     font-size: 2.25rem;
   }
 
-  /* Heute: links Überblick (bleibt stehen), rechts die Routine */
-  .layout-split {
-    display: grid;
-    grid-template-columns: minmax(20rem, 26rem) 1fr;
-    align-items: start;
-    gap: calc(var(--gap) * 1.5);
-  }
-  .side-col {
-    position: sticky;
-    top: var(--s5);
-  }
-  .focus .overview {
-    font-size: var(--fs-l);
-  }
-  .focus .primary.big {
-    min-height: 96px;
-    font-size: var(--fs-xl);
+  .home-start {
+    min-height: 120px;
+    font-size: 2.25rem;
+    max-width: 32rem;
   }
 
   /* Kalender: drei Monate nebeneinander */
@@ -683,29 +662,42 @@ kbd {
   color: var(--text);
 }
 
-/* Heute: eine Fokus-Karte für den nächsten Durchgang */
-.focus {
-  border-color: var(--accent);
-  background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--surface);
-  gap: var(--s4);
+/* Startseite: Streak, Stand von heute, ein Knopf */
+.home {
+  min-height: calc(100dvh - 140px);
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: var(--s5);
 }
-.overview {
-  list-style: none;
-  margin: 0;
-  padding: 0;
+.home-streak b {
+  display: block;
+  font-size: clamp(6rem, 30vw, 12rem);
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
 }
-.overview li {
-  display: flex;
-  justify-content: space-between;
-  gap: var(--s3);
-  padding: var(--s2) 0;
-  border-bottom: 1px solid var(--line);
+.home-streak span {
+  font-size: var(--fs-xl);
 }
-.overview li:last-child {
-  border-bottom: 0;
-}
-.overview li.done {
+.home-today {
+  font-size: var(--fs-xl);
   color: var(--muted);
+}
+.home-today b {
+  color: var(--text);
+  font-weight: 600;
+}
+.home-start {
+  width: 100%;
+  max-width: 26rem;
+  min-height: 96px;
+  font-size: 1.75rem;
+}
+.home-done {
+  font-size: var(--fs-xl);
+  color: var(--accent);
 }
 .clock-sub {
   text-align: center;
