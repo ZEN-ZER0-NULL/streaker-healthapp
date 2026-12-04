@@ -3,7 +3,7 @@
 'use strict';
 
 const STORE_KEY = 'streaker.v1';
-const APP_VERSION = '1.5.1';
+const APP_VERSION = '1.6.0';
 
 /* ---------- Standard-Routine (Texte exakt nach Vorgabe) ---------- */
 
@@ -643,6 +643,279 @@ function finishTimer() {
   if (!(!before && rec.done)) toast(program ? 'Durchgang erledigt.' : `${last.title} erledigt.`);
 }
 
+/* ---------- Übungsbilder ----------
+   Selbst gezeichnete Strichfiguren, direkt im Code: nichts wird nachgeladen.
+   Kraft: Die Figur bewegt sich im Takt der Schritte (Runter/Strecken = hin, Halten = bleiben, Hoch/Zurück = zurück).
+   Dehnen: Die Figur geht in den ersten Sekunden langsam in die Position und bleibt dort, ohne zu wippen.
+   Bei der zweiten Seite wird das Bild gespiegelt. Bewegungsumfang bewusst klein: neutraler Rücken, keine Rotation. */
+
+const FIGURES = {
+  'Indoor-Bike': bikeFigure,
+  Kniebeugen: squatFigure,
+  Liegestütze: pushupFigure,
+  'Bein nach hinten strecken': legBackFigure,
+  Wadenheben: calfRaiseFigure,
+  'Brust/Schultern': chestFigure,
+  Nacken: neckFigure,
+  Hüftbeuger: hipFlexorFigure,
+  'Oberschenkel vorn': quadFigure,
+  Waden: calfStretchFigure,
+  Abschluss: standFigure,
+};
+
+function figureFor(item) {
+  return item && FIGURES[item.name] ? FIGURES[item.name] : null;
+}
+
+const ease = (x) => 0.5 - Math.cos(Math.PI * Math.min(1, Math.max(0, x))) / 2;
+
+/** Bewegungsgrad 0 (Ausgangsstellung) … 1 (Endstellung) und Sekunden seit Beginn der Phase. */
+function figureMotion(ph, leftMs) {
+  if (ph.kind === 'prep' || ph.kind === 'manual') return { d: 0, t: 0 };
+  const t = Math.max(0, ph.seconds - leftMs / 1000);
+  if (ph.kind === 'work' && !ph.steps) return { d: ease(t / 2.5), t }; // Dehnen: sanft hinein, dann halten
+  if (!ph.steps) return { d: 0, t };
+  const { step, stepFrac } = repState(ph, leftMs);
+  const label = (ph.steps[step].label || '').toLowerCase();
+  if (/halt/.test(label)) return { d: 1, t };
+  if (/hoch|zurück|auf|ein/.test(label)) return { d: 1 - ease(stepFrac), t };
+  if (/runter|streck|ab|aus/.test(label)) return { d: ease(stepFrac), t };
+  return { d: Math.sin(Math.PI * stepFrac), t }; // ohne Ablauf: eine sanfte Welle pro Wiederholung
+}
+
+/* Geometrie: Winkel in Grad, 0 = nach oben, 90 = nach rechts, 180 = nach unten. Boden bei y = 186. */
+const SHIN = 46;
+const THIGH = 46;
+const TORSO = 56;
+const ARM = 36;
+const NECK = 17;
+const at = (p, len, deg) => [p[0] + len * Math.sin((deg * Math.PI) / 180), p[1] - len * Math.cos((deg * Math.PI) / 180)];
+const P = (p) => `${p[0].toFixed(1)} ${p[1].toFixed(1)}`;
+const line = (...pts) => `M${pts.map(P).join(' L')}`;
+
+/** Mittelgelenk (Knie, Ellbogen) zwischen a und b; bend = 1 oder -1 wählt die Seite, in die es knickt. */
+function joint(a, b, len, bend) {
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
+  const d = Math.min(Math.hypot(dx, dy), len * 2 - 0.01);
+  const ang = Math.atan2(dy, dx) + bend * Math.acos(d / (2 * len));
+  return [a[0] + len * Math.cos(ang), a[1] + len * Math.sin(ang)];
+}
+
+/** Gestrichelte Hilfslinie knapp hinter dem Rücken: zeigt, dass der Rücken gerade bleibt. */
+function backGuide(hip, head, deg, side = 1) {
+  const off = (p) => at(p, 11, deg + side * 90);
+  return [off(hip), off(head)];
+}
+
+const GROUND = '<path class="fig-ground" d="M12 186 H188"/>';
+/** Bike von der Seite, Lenker rechts bei (100, 100): Halt für Übungen im Stehen. */
+const BIKE_PROP = `${GROUND}<path d="M22 186 H104 M40 186 L48 128 M36 122 H58 M48 150 L80 150 M80 186 L94 104 M86 100 H104"/><circle cx="66" cy="166" r="16"/>`;
+const HAND_BAR = [100, 100];
+
+function standingAtBike({ hip, torso = 0, near, far, nearArm = true }) {
+  const sh = at(hip, TORSO, torso);
+  const head = at(sh, NECK, torso);
+  const el = joint(sh, HAND_BAR, ARM, -1);
+  return {
+    far: far || '',
+    body: `${near} M${P(hip)} L${P(sh)}${nearArm ? ` L${P(el)} L${P(HAND_BAR)}` : ''}`,
+    head,
+    sh,
+    spine: backGuide(hip, head, torso),
+  };
+}
+
+/** Bein von Knöchel bis Hüfte mit Fußspitze nach links. */
+function legUp(ankle, shinDeg, thighDeg, footDeg = -90) {
+  const knee = at(ankle, SHIN, shinDeg);
+  const hip = at(knee, THIGH, thighDeg);
+  return { hip, path: line(at(ankle, 18, footDeg), ankle, knee, hip) };
+}
+
+function squatFigure(d) {
+  const leg = legUp([132, 186], -16 * d, 44 * d);
+  return { prop: BIKE_PROP, ...standingAtBike({ hip: leg.hip, torso: -22 * d, near: leg.path }) };
+}
+
+/** Schräge Liegestütze am Lenker: Körper bleibt eine gerade Linie von Ferse bis Kopf. */
+function pushupFigure(d) {
+  const ankle = [184, 186];
+  const lean = -(20 + 11 * d);
+  const hip = at(ankle, SHIN + THIGH, lean);
+  const sh = at(hip, TORSO, lean);
+  const head = at(sh, NECK, lean);
+  const el = joint(sh, HAND_BAR, ARM, -1);
+  return {
+    prop: BIKE_PROP,
+    body: `${line(at(ankle, 18, -110), ankle, hip, sh, el, HAND_BAR)}`,
+    head,
+    spine: backGuide(ankle, head, lean),
+  };
+}
+
+/** Bein gestreckt ein kleines Stück nach hinten, Oberkörper bleibt aufrecht. */
+function legBackFigure(d) {
+  const stand = legUp([132, 186], 0, 0);
+  const hip = stand.hip;
+  const a = 180 - 22 * d;
+  const knee = at(hip, THIGH, a);
+  const ankle = at(knee, SHIN, a);
+  const toe = at(ankle, 18, -90 - 22 * d);
+  return { prop: BIKE_PROP, ...standingAtBike({ hip, torso: -4 * d, far: stand.path, near: line(hip, knee, ankle, toe) }) };
+}
+
+/** Wadenheben: Fußballen bleiben am Boden, die Fersen heben sich. */
+function calfRaiseFigure(d) {
+  const toe = [114, 186];
+  const ankle = [132, 186 - 12 * d];
+  const knee = at(ankle, SHIN, 0);
+  const hip = at(knee, THIGH, 0);
+  return { prop: BIKE_PROP, ...standingAtBike({ hip, near: line(toe, ankle, knee, hip) }) };
+}
+
+/** Rad von der Seite: Sattel links, Lenker rechts, Pedale drehen gleichmäßig. */
+function bikeFigure(d, { t }) {
+  const crank = [86, 158];
+  const a = t * 2 * Math.PI * (60 / 60); // eine Umdrehung pro Sekunde, locker
+  const pedal = (k) => [crank[0] + 13 * Math.cos(a + k), crank[1] + 13 * Math.sin(a + k)];
+  const hip = [62, 96];
+  const leg = (p) => {
+    const knee = joint(hip, p, THIGH, -1);
+    return line(hip, knee, p, [p[0] + 14, p[1]]);
+  };
+  const lean = 38;
+  const sh = at(hip, TORSO - 4, lean);
+  const head = at(sh, NECK, lean);
+  const hand = [122, 86];
+  const el = joint(sh, hand, ARM, 1);
+  return {
+    prop: `${GROUND}<path d="M40 186 H136 M62 100 L74 160 M52 98 H72 M74 160 L110 160 M120 186 L114 88 M108 84 H128 M56 186 L74 160"/><circle cx="${crank[0]}" cy="${crank[1]}" r="20"/>`,
+    far: leg(pedal(Math.PI)),
+    body: `${leg(pedal(0))} M${P(hip)} L${P(sh)} L${P(el)} L${P(hand)}`,
+    head,
+  };
+}
+
+/* Frontansicht für Brust/Schultern, Nacken und Abschluss: Mitte bei x = 100. */
+function front({ armL, armR, headTilt = 0, lift = 0 }) {
+  const neck = [100, 50 - lift];
+  const shL = [80, 52 - lift];
+  const shR = [120, 52 - lift];
+  const head = at(neck, 20, headTilt);
+  const neckTop = at(neck, 9, headTilt);
+  const arm = (sh, spec) => line(sh, spec[0], spec[1]);
+  return {
+    body: `${line([84, 186], [92, 142], [96, 104], [104, 104], [108, 142], [116, 186])} M100 104 L${P(neck)} L${P(neckTop)} M${P(shL)} L${P(shR)} ${arm(shL, armL)} ${arm(shR, armR)}`,
+    head,
+    headR: 12,
+  };
+}
+const hang = (side) => [
+  [100 + side * 22, 80],
+  [100 + side * 24, 106],
+];
+
+/** Arm seitlich an der Wand, Körper leicht weggedreht: hier als kleiner Schritt weg von der Wand. */
+function chestFigure(d) {
+  const f = front({ armL: [[58, 52 - 4 * d], [34, 50 - 6 * d]], armR: hang(1) });
+  return { prop: `${GROUND}<path d="M28 40 V186"/>`, ...f };
+}
+
+/** Ohr Richtung Schulter, Schultern bleiben unten. */
+function neckFigure(d) {
+  return { prop: GROUND, ...front({ armL: hang(-1), armR: hang(1), headTilt: -32 * d }) };
+}
+
+/** Aufrecht stehen, Schultern locker; beim Einatmen hebt sich der Brustkorb kaum merklich. */
+function standFigure(d) {
+  return { prop: '', ...front({ armL: hang(-1), armR: hang(1), lift: 2 * (1 - d) }) };
+}
+
+/** Kleiner Ausfallschritt, Oberkörper aufrecht, Hände an der Hüfte. */
+function hipFlexorFigure(d) {
+  const hip = [128, 100 + 6 * d];
+  const frontAnkle = [86, 186];
+  const backAnkle = [164 + 4 * d, 186];
+  const fk = joint(hip, frontAnkle, THIGH, -1);
+  const bk = joint(hip, backAnkle, THIGH, -1);
+  const sh = at(hip, TORSO, 0);
+  const head = at(sh, NECK, 0);
+  const hand = [hip[0] - 2, hip[1] - 6];
+  const el = joint(sh, hand, 20, 1);
+  return {
+    prop: GROUND,
+    far: line(hip, bk, backAnkle, [backAnkle[0] - 16, 186]),
+    body: `${line(hip, fk, frontAnkle, [frontAnkle[0] - 18, 186])} M${P(hip)} L${P(sh)} L${P(el)} L${P(hand)}`,
+    head,
+    spine: backGuide(hip, head, 0),
+  };
+}
+
+/** Ferse zum Po, eine Hand am Bike, Knie zeigen nach unten. */
+function quadFigure(d) {
+  const stand = legUp([132, 186], 0, 0);
+  const hip = stand.hip;
+  const knee = at(hip, THIGH, 184);
+  const ankle = at(knee, SHIN, 180 - 160 * d);
+  const sh = at(hip, TORSO, 0);
+  const head = at(sh, NECK, 0);
+  const elFar = joint(sh, HAND_BAR, ARM, -1);
+  const elNear = joint(sh, ankle, ARM, 1);
+  return {
+    prop: BIKE_PROP,
+    far: `${stand.path} M${P(sh)} L${P(elFar)} L${P(HAND_BAR)}`,
+    body: `${line(hip, knee, ankle, at(ankle, 16, 270 - 160 * d))} M${P(hip)} L${P(sh)} L${P(elNear)} L${P(ankle)}`,
+    head,
+    spine: backGuide(hip, head, 0),
+  };
+}
+
+/** Ausfallschritt am Bike, hinteres Bein gestreckt, Ferse am Boden. */
+function calfStretchFigure(d) {
+  const back = [172, 186];
+  const lean = -(10 + 10 * d);
+  const hip = at(back, SHIN + THIGH, lean);
+  const frontAnkle = [110, 186];
+  const fk = joint(hip, frontAnkle, THIGH, -1);
+  return {
+    prop: BIKE_PROP,
+    ...standingAtBike({ hip, torso: lean, far: line(hip, fk, frontAnkle, [frontAnkle[0] - 18, 186]), near: line([back[0] - 18, 186], back, hip) }),
+  };
+}
+
+function figureSvg(ph, small) {
+  return `<svg class="fig${small ? ' fig-small' : ''}" id="fig" viewBox="0 0 200 200" aria-hidden="true">
+    <g id="fig-mirror"><g class="fig-prop" id="fig-prop"></g><g id="fig-dyn"></g></g>
+  </svg>`;
+}
+
+function paintFigure(ph, leftMs) {
+  const svg = document.getElementById('fig');
+  const fig = figureFor(ph.item);
+  if (!svg || !fig) return;
+  const { d, t } = figureMotion(ph, leftMs);
+  const f = fig(d, { t });
+  const prop = document.getElementById('fig-prop');
+  if (prop.dataset.name !== ph.item.name) {
+    prop.innerHTML = f.prop;
+    prop.dataset.name = ph.item.name;
+  }
+  // Zweite Seite: Bild spiegeln, damit der Wechsel auch optisch klar ist.
+  document.getElementById('fig-mirror').setAttribute('transform', ph.side === 2 ? 'translate(200 0) scale(-1 1)' : '');
+  const spine = f.spine ? `<path class="fig-spine" d="${line(...f.spine)}"/>` : '';
+  document.getElementById('fig-dyn').innerHTML =
+    `${f.far ? `<path class="fig-body fig-far" d="${f.far}"/>` : ''}${spine}` +
+    `<path class="fig-body" d="${f.body}"/><circle class="fig-head" cx="${f.head[0].toFixed(1)}" cy="${f.head[1].toFixed(1)}" r="${f.headR || 11}"/>`;
+}
+
+/** Flüssige Bewegung zwischen den Timer-Ticks, nur solange eine Figur sichtbar ist. */
+function animateFigure() {
+  if (!timer || timer.paused || !document.getElementById('fig')) return;
+  paintFigure(timer.phases[timer.idx], timer.endAt - Date.now());
+  requestAnimationFrame(animateFigure);
+}
+
 function fmtClock(sec) {
   sec = Math.max(0, Math.ceil(sec));
   if (sec < 60) return String(sec);
@@ -660,6 +933,7 @@ function paintTimer() {
     return;
   }
   const leftMs = timer.paused ? timer.remaining : timer.endAt - Date.now();
+  paintFigure(ph, leftMs);
   if (ph.kind === 'work' && ph.steps) {
     // Atem-Takt: Kommando groß, Kreis wächst beim Einatmen und schrumpft beim Ausatmen.
     const { step, stepLeft, stepFrac } = repState(ph, leftMs);
@@ -711,7 +985,10 @@ function render() {
   else if (view === 'calendar') app.innerHTML = renderCalendar();
   else if (view === 'settings') app.innerHTML = renderSettings();
   else app.innerHTML = renderToday();
-  if (timer) paintTimer();
+  if (timer) {
+    paintTimer();
+    requestAnimationFrame(animateFigure);
+  }
 }
 
 function fmtDuration(sec) {
@@ -813,8 +1090,9 @@ function renderTimer() {
       <div class="side">${ph.kind === 'prep' ? esc(prepText) : esc(ph.label)}</div>
       ${ph.item.text ? `<p class="muted">${esc(ph.item.text)}</p>` : ''}
     </div>
-    <div class="timer-clock">
-      ${breath ? '<div class="orb-wrap" aria-hidden="true"><div class="orb" id="orb"></div></div>' : ''}
+    <div class="timer-clock${figureFor(ph.item) ? ' has-fig' : ''}">
+      ${breath ? `<div class="orb-wrap" aria-hidden="true"><div class="orb" id="orb"></div>${figureFor(ph.item) ? figureSvg(ph, true) : ''}</div>` : ''}
+      ${!breath && figureFor(ph.item) ? `<div class="fig-wrap">${figureSvg(ph)}</div>` : ''}
       <div class="clock ${ph.kind === 'prep' ? 'prep' : ''}" id="clock" role="timer" aria-live="off">0</div>
       ${sub ? `<p class="clock-sub" id="clock-sub">${sub}</p>` : ''}
       <div class="progress"><i id="bar"></i></div>
