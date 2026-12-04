@@ -714,3 +714,11 @@ kbd {
     font-size: 112.5%; /* 18px Basis auf großen Bildschirmen */
   }
 }
+
+/* Teilweise erledigt (nur wenn ein Durchgang allein nicht zählt) */
+.cal .d.partial,
+.legend i.partial {
+  background: linear-gradient(to top, rgba(203, 166, 247, 0.5) 50%, var(--surface) 50%);
+  border-color: var(--line-strong);
+  color: var(--text);
+}
