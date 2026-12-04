@@ -1,4 +1,26 @@
-# STREAKER – Low Effort Health Streaks
+<p align="center">
+  <img src="docs/banner.svg" alt="STREAKER – Kleine Schritte, jeden Tag" width="100%">
+</p>
+
+<p align="center">
+  <a href="https://zen-zer0-null.github.io/streaker-healthapp/"><img src="https://img.shields.io/badge/Zur_App-öffnen-cba6f7?style=for-the-badge&labelColor=1e1e2e" alt="Zur App"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/ZEN-ZER0-NULL/streaker-healthapp/actions/workflows/pages.yml"><img src="https://github.com/ZEN-ZER0-NULL/streaker-healthapp/actions/workflows/pages.yml/badge.svg" alt="Veröffentlichung"></a>
+  <img src="https://img.shields.io/badge/kostenlos-ohne_Anmeldung-cba6f7?labelColor=1e1e2e" alt="Kostenlos, ohne Anmeldung">
+  <img src="https://img.shields.io/badge/funktioniert-offline-cba6f7?labelColor=1e1e2e" alt="Funktioniert offline">
+  <img src="https://img.shields.io/badge/Tracking-keins-cba6f7?labelColor=1e1e2e" alt="Kein Tracking">
+  <img src="https://img.shields.io/badge/Code-MIT-6c7086?labelColor=1e1e2e" alt="Code: MIT">
+</p>
+
+<p align="center">
+  <em>Diese App wurde gebaut, damit Bewegung auch an schlechten Tagen machbar bleibt:<br>eine leichte Routine, ein ruhiger Timer und ein Kalender, der zählt, ohne zu drängen.</em>
+</p>
+
+---
+
+**STREAKER** – Low Effort Health Streaks.
 
 Eine kleine Web-App (PWA) für eine bewusst leichte tägliche Routine: Aufwärmen auf dem Indoor-Bike, ein paar Kraftübungen, sanftes Stretching. Die App zählt die Tage, an denen alles erledigt ist, und zeigt sie in einem Kalender.
 
