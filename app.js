@@ -3,7 +3,7 @@
 'use strict';
 
 const STORE_KEY = 'streaker.v1';
-const APP_VERSION = '1.6.0';
+const APP_VERSION = '1.7.0';
 
 /* ---------- Standard-Routine (Texte exakt nach Vorgabe) ---------- */
 
@@ -25,10 +25,10 @@ const DEFAULT_ROUTINES = {
       type: 'check',
       hint: STRENGTH_HINT,
       items: [
-        { name: 'Kniebeugen', text: 'Nur so tief wie angenehm, Hände am Bike.', value: 8, sides: false, flow: 'Runter 2 · Halten 1 · Hoch 2' },
-        { name: 'Liegestütze', text: 'Am Bike-Lenker oder an der Wand.', value: 8, sides: false, flow: 'Runter 2 · Hoch 2' },
-        { name: 'Bein nach hinten strecken', text: 'Im Stehen. Po anspannen, kein Hohlkreuz.', value: 8, sides: true, flow: 'Strecken 2 · Halten 1 · Zurück 2' },
-        { name: 'Wadenheben', text: '', value: 12, sides: false, flow: 'Hoch 2 · Halten 1 · Runter 2' },
+        { name: 'Kniebeugen', text: 'Nur so tief wie angenehm, Hände am Bike.', value: 8, sides: false, flow: 'Runter und halten 3 einatmen · Hoch 2 ausatmen' },
+        { name: 'Liegestütze', text: 'Am Bike-Lenker oder an der Wand.', value: 8, sides: false, flow: 'Runter 2 einatmen · Hoch 2 ausatmen' },
+        { name: 'Bein nach hinten strecken', text: 'Im Stehen. Po anspannen, kein Hohlkreuz.', value: 8, sides: true, flow: 'Strecken und halten 3 ausatmen · Zurück 2 einatmen' },
+        { name: 'Wadenheben', text: '', value: 12, sides: false, flow: 'Hoch und halten 3 ausatmen · Runter 2 einatmen' },
       ],
     },
     {
@@ -60,8 +60,8 @@ const DEFAULT_ROUTINES = {
       type: 'check',
       hint: STRENGTH_HINT,
       items: [
-        { name: 'Kniebeugen', text: 'Nur so tief wie angenehm, Hände am Bike.', value: 5, sides: false, flow: 'Runter 2 · Halten 1 · Hoch 2' },
-        { name: 'Liegestütze', text: 'Am Bike-Lenker oder an der Wand.', value: 5, sides: false, flow: 'Runter 2 · Hoch 2' },
+        { name: 'Kniebeugen', text: 'Nur so tief wie angenehm, Hände am Bike.', value: 5, sides: false, flow: 'Runter und halten 3 einatmen · Hoch 2 ausatmen' },
+        { name: 'Liegestütze', text: 'Am Bike-Lenker oder an der Wand.', value: 5, sides: false, flow: 'Runter 2 einatmen · Hoch 2 ausatmen' },
       ],
     },
     {
@@ -99,6 +99,15 @@ function freshState() {
   return { version: 1, settings: clone(DEFAULT_SETTINGS), days: {} };
 }
 
+/** Frühere Standard-Abläufe: werden beim Laden auf die neuen umgestellt (ein Aufruf pro Bewegung, mit Atmung). */
+const FLOW_MIGRATIONS = {
+  'Runter 2 · Halten 1 · Hoch 2': 'Runter und halten 3 einatmen · Hoch 2 ausatmen',
+  'Runter 2 · Hoch 2': 'Runter 2 einatmen · Hoch 2 ausatmen',
+  'Strecken 2 · Halten 1 · Zurück 2': 'Strecken und halten 3 ausatmen · Zurück 2 einatmen',
+  'Hoch 2 · Halten 1 · Runter 2': 'Hoch und halten 3 ausatmen · Runter 2 einatmen',
+  'Hoch 2 · Runter 2': 'Hoch 2 ausatmen · Runter 2 einatmen',
+};
+
 function normalize(raw) {
   const s = freshState();
   if (!raw || typeof raw !== 'object') return s;
@@ -131,7 +140,7 @@ function normalize(raw) {
                   // Ältere Daten ohne Ablauf bekommen den Standard-Ablauf der gleichnamigen Übung.
                   flow:
                     typeof it.flow === 'string'
-                      ? it.flow.slice(0, 120)
+                      ? FLOW_MIGRATIONS[it.flow.trim()] || it.flow.slice(0, 120)
                       : (def.items.find((d) => d.name === it.name) || {}).flow || '',
                 }))
             : def.items,
@@ -500,7 +509,7 @@ function startTimer(mode, blockId) {
 
 function enterPhase() {
   const ph = timer.phases[timer.idx];
-  timer.lastRep = 0;
+  timer.lastRep = null; // erster Schritt bzw. erster Atemzug wird im nächsten Tick angesagt
   if (ph.announce === 'side') {
     vibrate(150);
     if (!say('Seite wechseln')) {
@@ -509,7 +518,7 @@ function enterPhase() {
     }
   } else if (ph.announce === 'item') {
     if (!say(ph.item.name)) beep(880, 0.15);
-  } else if (ph.kind !== 'prep') {
+  } else if (ph.kind !== 'prep' && !ph.steps && !stretchBreath(ph, ph.seconds * 1000)) {
     beep(880, 0.15);
   }
 }
@@ -562,24 +571,92 @@ function tick() {
     const key = rep * 100 + step;
     if (key !== timer.lastRep) {
       // Jeder Schritt (z. B. Runter, Halten, Hoch) wird angesagt oder mit leisem Ton markiert.
-      if (timer.lastRep) {
-        const label = ph.steps[step].label;
-        if (!(label && say(label))) beep([587, 784, 494][step % 3], 0.07, 0, 0.15);
+      // Auch der allererste Schritt wird angesagt, damit die Atmung von Anfang an geführt ist.
+      const st = ph.steps[step];
+      const words = st.breathOnly ? st.label : [st.label, BREATH_WORD[st.breath]].filter(Boolean).join(', ');
+      if (!(words && say(words))) {
+        if (st.breath) breathTone(st.breath);
+        else beep([587, 784, 494][step % 3], 0.07, 0, 0.15);
       }
+      if (st.breath === 'ein') vibrate(40);
       timer.lastRep = key;
+    }
+  } else {
+    // Dehnen: ruhig weiteratmen, leise geführt.
+    const sb = stretchBreath(ph, timer.endAt - now);
+    if (sb && sb.key !== timer.lastRep) {
+      if (!say(BREATH_WORD[sb.breath])) breathTone(sb.breath);
+      timer.lastRep = sb.key;
     }
   }
   paintTimer();
 }
 
-/** "Runter 2 · Halten 1 · Hoch 2" → [{label, sec}]. Ohne Ablauf: ein Schritt im festen Takt. */
+/** "Hoch und halten 3 ausatmen · Runter 2 einatmen" → [{label, sec, breath}]. breath: 'ein' | 'aus' | ''.
+    Ohne Ablauf: ein Schritt im festen Takt. Atem-Kommandos selbst ("Einatmen 4") gelten als Atmung. */
 function parseFlow(flow, fallbackSec) {
   const steps = String(flow || '')
     .split(/[·,;|]/)
-    .map((part) => part.trim().match(/^(.*?)\s*(\d+(?:[.,]\d+)?)\s*s?$/))
+    .map((part) => part.trim().match(/^(.*?)\s*(\d+(?:[.,]\d+)?)\s*s?\s*\(?\s*(ein|aus)?(?:atmen)?\s*\)?$/i))
     .filter(Boolean)
-    .map((m) => ({ label: m[1].trim().slice(0, 20), sec: Math.min(10, Math.max(0.5, Number(m[2].replace(',', '.')))) }));
-  return steps.length ? steps : [{ label: '', sec: fallbackSec }];
+    .map((m) => {
+      const label = m[1].trim().slice(0, 24);
+      const own = /^(ein|aus)atmen$/i.exec(label);
+      return {
+        label,
+        sec: Math.min(10, Math.max(0.5, Number(m[2].replace(',', '.')))),
+        breath: (m[3] || (own && own[1]) || '').toLowerCase(),
+        breathOnly: !!own,
+      };
+    });
+  return steps.length ? steps : [{ label: '', sec: fallbackSec, breath: '' }];
+}
+
+const BREATH_WORD = { ein: 'einatmen', aus: 'ausatmen' };
+
+/** Atem-Ton ohne Stimme: aufsteigend beim Einatmen, absteigend und länger beim Ausatmen. */
+function breathTone(dir) {
+  const ctx = ensureAudio();
+  if (!ctx || !state.settings.sound) return;
+  const t = ctx.currentTime;
+  const dur = dir === 'ein' ? 0.9 : 1.3;
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(dir === 'ein' ? 330 : 523, t);
+  osc.frequency.exponentialRampToValueAtTime(dir === 'ein' ? 523 : 330, t + dur);
+  gain.gain.setValueAtTime(0.0001, t);
+  gain.gain.exponentialRampToValueAtTime(0.18, t + 0.08);
+  gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  osc.connect(gain).connect(ctx.destination);
+  osc.start(t);
+  osc.stop(t + dur + 0.02);
+}
+
+/** Ruhiger Atem-Rhythmus beim Dehnen: 4 s ein, 6 s aus, ohne Luftanhalten. */
+const STRETCH_BREATH = [
+  { breath: 'ein', sec: 4 },
+  { breath: 'aus', sec: 6 },
+];
+function stretchBreath(ph, leftMs) {
+  if (ph.kind !== 'work' || ph.steps || ph.block.id !== 'stretch') return null;
+  const cyc = STRETCH_BREATH.reduce((a, b) => a + b.sec, 0);
+  const elapsed = Math.max(0, ph.seconds - leftMs / 1000);
+  let t = elapsed % cyc;
+  let i = 0;
+  while (t >= STRETCH_BREATH[i].sec) t -= STRETCH_BREATH[i++].sec;
+  return { key: Math.floor(elapsed / cyc) * 10 + i, breath: STRETCH_BREATH[i].breath, left: STRETCH_BREATH[i].sec - t };
+}
+
+/** Atem-Hinweis der aktuellen Phase für die Anzeige, oder null. */
+function breathNow(ph, leftMs) {
+  if (ph.kind === 'reps' && ph.steps) {
+    const { step } = repState(ph, leftMs);
+    const st = ph.steps[step];
+    return st.breath && !st.breathOnly ? st.breath : null;
+  }
+  const sb = stretchBreath(ph, leftMs);
+  return sb ? sb.breath : null;
 }
 
 /** Aktuelle Wiederholung (1…n) und Schritt darin. */
@@ -676,11 +753,15 @@ function figureMotion(ph, leftMs) {
   if (ph.kind === 'work' && !ph.steps) return { d: ease(t / 2.5), t }; // Dehnen: sanft hinein, dann halten
   if (!ph.steps) return { d: 0, t };
   const { step, stepFrac } = repState(ph, leftMs);
+  const n = ph.steps.length;
+  if (n < 2) return { d: Math.sin(Math.PI * stepFrac), t }; // ohne Ablauf: eine sanfte Welle pro Wiederholung
+  // Nach Position im Ablauf: erster Schritt bewegt hin, reines "Halten" bleibt, letzter Schritt geht zurück.
   const label = (ph.steps[step].label || '').toLowerCase();
-  if (/halt/.test(label)) return { d: 1, t };
-  if (/hoch|zurück|auf|ein/.test(label)) return { d: 1 - ease(stepFrac), t };
-  if (/runter|streck|ab|aus/.test(label)) return { d: ease(stepFrac), t };
-  return { d: Math.sin(Math.PI * stepFrac), t }; // ohne Ablauf: eine sanfte Welle pro Wiederholung
+  if (step === n - 1) return { d: 1 - ease(stepFrac), t };
+  if (step > 0 && /^halt/.test(label)) return { d: 1, t };
+  // "… und halten": in den ersten zwei Dritteln bewegen, dann ruhig halten.
+  if (/halt/.test(label)) return { d: ease(stepFrac * 1.5), t };
+  return { d: ease(stepFrac), t };
 }
 
 /* Geometrie: Winkel in Grad, 0 = nach oben, 90 = nach rechts, 180 = nach unten. Boden bei y = 186. */
@@ -829,24 +910,34 @@ function neckFigure(d) {
 
 /** Aufrecht stehen, Schultern locker; beim Einatmen hebt sich der Brustkorb kaum merklich. */
 function standFigure(d) {
-  return { prop: '', ...front({ armL: hang(-1), armR: hang(1), lift: 2 * (1 - d) }) };
+  return { prop: '', ...front({ armL: hang(-1), armR: hang(1), lift: 2.5 * d }) };
 }
 
-/** Kleiner Ausfallschritt, Oberkörper aufrecht, Hände an der Hüfte. */
+/** Knie, das nach vorn (links) zeigt, wie es natürlich beugt. */
+function kneeFwd(hip, ankle, len) {
+  const a = joint(hip, ankle, len, 1);
+  const b = joint(hip, ankle, len, -1);
+  return a[0] < b[0] ? a : b;
+}
+
+/** Kleiner Ausfallschritt: vorderes Schienbein senkrecht, hinteres Bein lang mit leicht gebeugtem Knie,
+    Ferse hinten angehoben. Oberkörper aufrecht, Hände an der Hüfte. Das Becken schiebt sich nur wenig nach vorn-unten. */
 function hipFlexorFigure(d) {
-  const hip = [128, 100 + 6 * d];
-  const frontAnkle = [86, 186];
-  const backAnkle = [164 + 4 * d, 186];
-  const fk = joint(hip, frontAnkle, THIGH, -1);
-  const bk = joint(hip, backAnkle, THIGH, -1);
+  const frontAnkle = [88, 186];
+  const frontKnee = [92, 186 - SHIN];
+  const hipX = 120 + 4 * d;
+  const hip = [hipX, frontKnee[1] - Math.sqrt(THIGH * THIGH - (hipX - frontKnee[0]) ** 2)];
+  const backToe = [160, 186];
+  const backAnkle = [174, 178];
+  const bk = kneeFwd(hip, backAnkle, THIGH);
   const sh = at(hip, TORSO, 0);
   const head = at(sh, NECK, 0);
   const hand = [hip[0] - 2, hip[1] - 6];
   const el = joint(sh, hand, 20, 1);
   return {
     prop: GROUND,
-    far: line(hip, bk, backAnkle, [backAnkle[0] - 16, 186]),
-    body: `${line(hip, fk, frontAnkle, [frontAnkle[0] - 18, 186])} M${P(hip)} L${P(sh)} L${P(el)} L${P(hand)}`,
+    far: line(hip, bk, backAnkle, backToe),
+    body: `${line(hip, frontKnee, frontAnkle, [frontAnkle[0] - 18, 186])} M${P(hip)} L${P(sh)} L${P(el)} L${P(hand)}`,
     head,
     spine: backGuide(hip, head, 0),
   };
@@ -877,7 +968,7 @@ function calfStretchFigure(d) {
   const lean = -(10 + 10 * d);
   const hip = at(back, SHIN + THIGH, lean);
   const frontAnkle = [110, 186];
-  const fk = joint(hip, frontAnkle, THIGH, -1);
+  const fk = kneeFwd(hip, frontAnkle, THIGH);
   return {
     prop: BIKE_PROP,
     ...standingAtBike({ hip, torso: lean, far: line(hip, fk, frontAnkle, [frontAnkle[0] - 18, 186]), near: line([back[0] - 18, 186], back, hip) }),
@@ -934,6 +1025,14 @@ function paintTimer() {
   }
   const leftMs = timer.paused ? timer.remaining : timer.endAt - Date.now();
   paintFigure(ph, leftMs);
+  const bc = document.getElementById('breath-cue');
+  if (bc) {
+    // Atmung passend zur Bewegung: beim Anstrengen aus, beim Zurückgehen ein. Nie Luft anhalten.
+    const b = breathNow(ph, leftMs);
+    const sb = stretchBreath(ph, leftMs);
+    bc.className = `breath-cue${b ? ' ' + b : ''}`;
+    bc.textContent = b ? `${BREATH_WORD[b]}${sb ? ' · ' + Math.ceil(sb.left) : ''}` : '';
+  }
   if (ph.kind === 'work' && ph.steps) {
     // Atem-Takt: Kommando groß, Kreis wächst beim Einatmen und schrumpft beim Ausatmen.
     const { step, stepLeft, stepFrac } = repState(ph, leftMs);
@@ -952,6 +1051,7 @@ function paintTimer() {
     const label = ph.steps[step].label;
     clock.textContent = label || String(rep);
     clock.classList.toggle('cue', !!label);
+    clock.classList.toggle('long', label.length > 9);
     const sub = document.getElementById('clock-sub');
     if (sub) sub.textContent = label ? `${rep} von ${ph.reps} · noch ${Math.ceil(stepLeft)} s` : `Wiederholung von ${ph.reps}`;
   } else clock.textContent = fmtClock(leftMs / 1000);
@@ -1095,6 +1195,7 @@ function renderTimer() {
       ${!breath && figureFor(ph.item) ? `<div class="fig-wrap">${figureSvg(ph)}</div>` : ''}
       <div class="clock ${ph.kind === 'prep' ? 'prep' : ''}" id="clock" role="timer" aria-live="off">0</div>
       ${sub ? `<p class="clock-sub" id="clock-sub">${sub}</p>` : ''}
+      ${ph.kind === 'reps' || stretchBreath(ph, ph.seconds * 1000) ? '<p class="breath-cue" id="breath-cue"></p>' : ''}
       <div class="progress"><i id="bar"></i></div>
       <p class="muted small">${nextText}</p>
     </div>
@@ -1197,7 +1298,7 @@ function renderRoutineEditor(mode) {
             ${
               true
                 ? `<div class="field"><label class="small muted" for="f-${mode}-${b.id}-${i}">${b.type === 'check' ? 'Ablauf pro Wiederholung' : 'Takt (optional, ohne Luftanhalten)'}</label>
-              <input type="text" id="f-${mode}-${b.id}-${i}" value="${esc(it.flow || '')}" placeholder="${b.type === 'check' ? 'z. B. Runter 2 · Halten 1 · Hoch 2' : 'optional, z. B. Einatmen 4 · Ausatmen 6'}" data-edit="flow" data-mode="${mode}" data-block="${b.id}" data-i="${i}" /></div>`
+              <input type="text" id="f-${mode}-${b.id}-${i}" value="${esc(it.flow || '')}" placeholder="${b.type === 'check' ? 'z. B. Hoch und halten 3 ausatmen · Runter 2 einatmen' : 'optional, z. B. Einatmen 4 · Ausatmen 6'}" data-edit="flow" data-mode="${mode}" data-block="${b.id}" data-i="${i}" /></div>`
                 : ''
             }
             <div class="row">
@@ -1355,7 +1456,7 @@ app.addEventListener('click', (e) => {
       return;
     case 'add-item': {
       const { block } = findItem(ds);
-      block.items.push({ name: 'Neue Übung', text: '', value: block.type === 'timer' ? 30 : 8, sides: false, flow: block.type === 'check' ? 'Hoch 2 · Runter 2' : '' });
+      block.items.push({ name: 'Neue Übung', text: '', value: block.type === 'timer' ? 30 : 8, sides: false, flow: block.type === 'check' ? 'Hoch 2 ausatmen · Runter 2 einatmen' : '' });
       save();
       break;
     }

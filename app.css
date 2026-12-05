@@ -873,3 +873,57 @@ kbd {
     font-size: min(11vw, 26vh);
   }
 }
+
+/* Atem-Hinweis unter der Uhr: aus = Anstrengung, ein = zurück. Ein Punkt wächst beim Ein-, schrumpft beim Ausatmen. */
+.breath-cue {
+  margin: 0;
+  min-height: 1.6em;
+  font-size: clamp(1.3rem, 5vw, 1.8rem);
+  font-weight: 600;
+  color: var(--accent);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+}
+.breath-cue:empty::before {
+  display: none;
+}
+.breath-cue::before {
+  content: '';
+  width: 0.9em;
+  height: 0.9em;
+  border-radius: 50%;
+  border: 2px solid var(--accent);
+  background: rgba(203, 166, 247, 0.35);
+}
+.breath-cue.ein::before {
+  animation: breath-in 2s ease-out forwards;
+}
+.breath-cue.aus::before {
+  animation: breath-out 2s ease-out forwards;
+}
+@keyframes breath-in {
+  from { transform: scale(0.5); }
+  to { transform: scale(1.1); }
+}
+@keyframes breath-out {
+  from { transform: scale(1.1); }
+  to { transform: scale(0.5); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .breath-cue::before {
+    animation: none !important;
+  }
+}
+
+/* Lange Aufrufe ("Runter und halten") bleiben auf einer Zeile */
+.clock.cue.long {
+  font-size: clamp(2rem, 8.4vw, 6rem);
+  line-height: 1.1;
+}
+@media (min-width: 1000px) {
+  .clock.cue.long {
+    font-size: min(5.2vw, 16vh);
+  }
+}
